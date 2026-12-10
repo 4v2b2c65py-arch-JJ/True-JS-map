@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Black Hole Universe Sandbox</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { overflow: hidden; background: #000; font-family: 'Segoe UI', sans-serif; }
+    #renderCanvas { width: 100vw; height: 100vh; display: block; }
+    #ui-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 10; }
+    .panel { pointer-events: auto; background: rgba(0, 10, 20, 0.92); border: 1px solid #00ffaa44; border-radius: 8px; padding: 16px; color: #00ffaa; font-size: 13px; backdrop-filter: blur(8px); }
+    #controls-panel { position: absolute; top: 20px; left: 20px; min-width: 300px; max-height: 80vh; overflow-y: auto; }
+    #info-panel { position: absolute; top: 20px; right: 20px; min-width: 280px; max-height: 60vh; overflow-y: auto; text-align: right; }
+    .panel h3 { margin-bottom: 12px; font-size: 14px; text-transform: uppercase; letter-spacing: 1px; border-bottom: 1px solid #00ffaa33; padding-bottom: 8px; }
+    .control-row { margin-bottom: 12px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .control-row label { min-width: 100px; font-size: 12px; opacity: 0.8; }
+    .control-row input[type="range"] { flex: 1; min-width: 120px; accent-color: #00ffaa; }
+    .control-row input[type="number"] { width: 60px; background: rgba(0,0,0,0.5); border: 1px solid #00ffaa44; color: #00ffaa; padding: 4px 8px; border-radius: 4px; }
+    .control-row select { background: rgba(0,0,0,0.5); border: 1px solid #00ffaa44; color: #00ffaa; padding: 4px 8px; border-radius: 4px; }
+    .btn { background: transparent; border: 1px solid #00ffaa; color: #00ffaa; padding: 8px 16px; border-radius: 4px; cursor: pointer; transition: all 0.2s; font-size: 12px; }
+    .btn:hover { background: #00ffaa; color: #000; }
+    .btn.primary { background: #00ffaa; color: #000; }
+    .sector-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+    .sector-item { display: flex; align-items: center; gap: 8px; background: rgba(0,255,170,0.05); padding: 8px; border-radius: 4px; border: 1px solid #00ffaa22; }
+    .sector-color { width: 16px; height: 16px; border-radius: 50%; border: 1px solid #00ffaa; flex-shrink: 0; }
+    .info-row { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid #00ffaa11; font-size: 12px; }
+    .info-label { opacity: 0.7; }
+    .info-value { color: #fff; font-family: monospace; }
+    .model-toggle { display: flex; gap: 8px; margin-top: 8px; }
+    .model-toggle button { flex: 1; }
+    .model-toggle button.active { background: #00ffaa; color: #000; }
+    #loading { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #00ffaa; font-size: 18px; z-index: 100; display: none; }
+    .delta-vis { height: 60px; background: rgba(0,0,0,0.3); border-radius: 4px; margin-top: 8px; position: relative; border: 1px solid #00ffaa22; }
+    .delta-ring { position: absolute; top: 50%; transform: translateY(-50%); width: 8px; height: 8px; border-radius: 50%; background: #00ffaa; pointer-events: none; }
+  </style>
+</head>
+<body>
+  <canvas id="renderCanvas"></canvas>
+  <div id="ui-overlay">
+    <div id="controls-panel" class="panel">
+      <h3>Universe Controls</h3>
+      
+      <div class="control-row">
+        <label>Model Type</label>
+        <div class="model-toggle">
+          <button id="btn-flat" class="btn active">Flat (Platos/Δ360)</button>
+          <button id="btn-round" class="btn">Round (0deltq 360)</button>
+        </div>
+      </div>
+
+      <div class="control-row">
+        <label>Delta Density</label>
+        <input type="range" id="deltaDensity" min="12" max="360" value="72" step="12">
+        <input type="number" id="deltaDensityNum" value="72" min="12" max="360" step="12">
+      </div>
+
+      <div class="control-row">
+        <label>Spiral Arms</label>
+        <input type="range" id="spiralArms" min="1" max="8" value="2" step="1">
+        <input type="number" id="spiralArmsNum" value="2" min="1" max="8" step="1">
+      </div>
+
+      <div class="control-row">
+        <label>Spiral Tightness</label>
+        <input type="range" id="spiralTightness" min="0.1" max="3" value="0.5" step="0.1">
+        <input type="number" id="spiralTightnessNum" value="0.5" min="0.1" max="3" step="0.1">
+      </div>
+
+      <div class="control-row">
+        <label>C-Curve Height</label>
+        <input type="range" id="curveHeight" min="5" max="50" value="20" step="1">
+        <input type="number" id="curveHeightNum" value="20" min="5" max="50" step="1">
+      </div>
+
+      <div class="control-row">
+        <label>Delta Layers</label>
+        <input type="range" id="deltaLayers" min="1" max="12" value="4" step="1">
+        <input type="number" id="deltaLayersNum" value="4" min="1" max="12" step="1">
+      </div>
+
+      <div class="control-row">
+        <label>Gravity Scale</label>
+        <input type="range" id="gravityScale" min="0.1" max="10" value="1" step="0.1">
+        <input type="number" id="gravityScaleNum" value="1" min="0.1" max="10" step="0.1">
+      </div>
+
+      <button id="btn-regenerate" class="btn primary" style="width: 100%; margin-top: 8px;">Regenerate Black Hole</button>
+
+      <h3 style="margin-top: 20px;">Sector Black Holes</h3>
+      <div class="sector-list" id="sector-list"></div>
+      <button id="btn-add-sector" class="btn" style="width: 100%; margin-top: 8px;">Add Sector Black Hole</button>
+    </div>
+
+    <div id="info-panel" class="panel">
+      <h3>Physics Data</h3>
+      <div class="info-row"><span class="info-label">Model</span><span class="info-value" id="info-model">Flat (Platos/Δ360)</span></div>
+      <div class="info-row"><span class="info-label">Delta Count</span><span class="info-value" id="info-deltas">72</span></div>
+      <div class="info-row"><span class="info-label">Delta Layers</span><span class="info-value" id="info-layers">4</span></div>
+      <div class="info-row"><span class="info-label">Spiral Arms</span><span class="info-value" id="info-arms">2</span></div>
+      <div class="info-row"><span class="info-label">Total Force (N)</span><span class="info-value" id="info-force">0</span></div>
+      <div class="info-row"><span class="info-label">Max Density Zone</span><span class="info-value" id="info-maxzone">-</span></div>
+      <div class="info-row"><span class="info-label">Active Sectors</span><span class="info-value" id="info-sectors">1</span></div>
+      <div class="info-row"><span class="info-label">FPS</span><span class="info-value" id="info-fps">0</span></div>
+    </div>
+
+    <div id="loading">Initializing Universe...</div>
+  </div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

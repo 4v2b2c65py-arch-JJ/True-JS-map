@@ -1,0 +1,19 @@
+{
+  "name": "blackhole-universe-sandbox",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@babylonjs/core": "^7.12.0",
+    "@babylonjs/loaders": "^7.12.0",
+    "@babylonjs/gui": "^7.12.0",
+    "@babylonjs/post-processes": "^7.12.0"
+  },
+  "devDependencies": {
+    "vite": "^5.0.0"
+  }
+}
