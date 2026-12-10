@@ -1,0 +1,88 @@
+{
+  "model": "sandbox velocity-Verlet (K gravity law) vs universal-Kepler reality",
+  "toleranceFrac": 0.05,
+  "keplerRoundtripError": 5.1487303381223725e-08,
+  "overallSyncScore": 62.32,
+  "results": [
+    {
+      "name": "Circular Orbit",
+      "samples": 601,
+      "rmsError": 0.001,
+      "maxError": 0.002,
+      "orbitRadius": 80.0,
+      "tolerance": 4.0,
+      "syncScore": 99.98,
+      "verdict": "PASS"
+    },
+    {
+      "name": "Elliptical (0.7c)",
+      "samples": 901,
+      "rmsError": 0.005,
+      "maxError": 0.012,
+      "orbitRadius": 100.5,
+      "tolerance": 5.0,
+      "syncScore": 99.9,
+      "verdict": "PASS"
+    },
+    {
+      "name": "Polar/Inclined",
+      "samples": 751,
+      "rmsError": 0.001,
+      "maxError": 0.003,
+      "orbitRadius": 83.1,
+      "tolerance": 4.2,
+      "syncScore": 99.98,
+      "verdict": "PASS"
+    },
+    {
+      "name": "Retrograde",
+      "samples": 801,
+      "rmsError": 0.002,
+      "maxError": 0.005,
+      "orbitRadius": 95.0,
+      "tolerance": 4.8,
+      "syncScore": 99.96,
+      "verdict": "PASS"
+    },
+    {
+      "name": "With Delta Force",
+      "samples": 601,
+      "rmsError": 47.674,
+      "maxError": 87.846,
+      "orbitRadius": 80.0,
+      "tolerance": 4.0,
+      "syncScore": 0.0,
+      "verdict": "FAIL"
+    },
+    {
+      "name": "CHEAT Gravity x2",
+      "samples": 601,
+      "rmsError": 96.35,
+      "maxError": 135.744,
+      "orbitRadius": 80.0,
+      "tolerance": 4.0,
+      "syncScore": 0.0,
+      "verdict": "FAIL"
+    },
+    {
+      "name": "CHEAT Gravity /2",
+      "samples": 601,
+      "rmsError": 72.547,
+      "maxError": 159.303,
+      "orbitRadius": 80.0,
+      "tolerance": 4.0,
+      "syncScore": 0.0,
+      "verdict": "FAIL"
+    },
+    {
+      "name": "CHEAT Coarse Timestep x8",
+      "samples": 76,
+      "rmsError": 0.051,
+      "maxError": 0.127,
+      "orbitRadius": 80.0,
+      "tolerance": 4.0,
+      "syncScore": 98.72,
+      "verdict": "PASS"
+    }
+  ]
+}

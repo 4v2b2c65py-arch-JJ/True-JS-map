@@ -23,8 +23,8 @@ same build as the local render at `http://localhost:3000`.
   with its distance from your node (click **FLY** to travel), plus a registry
   of logins on this browser. The raw IP is never stored or sent anywhere
   except that lookup; offline it falls back to a stable local node.
-  _Note: presence is per-browser (localStorage). Live multi-user presence
-  would need a small relay/websocket service._
+  Live presence: heartbeat beacons over BroadcastChannel (multi-tab) or the
+  bundled WebSocket relay (`server/presence-relay.mjs`) for multi-user.
 - **Machine-matched fidelity** — `tools/optimise.py` benchmarks the actual
   machine (CPU/RAM/GPU + V8 micro-benches + a Python echo/bounce trace over
   the finite box) and writes `src/PerfProfile.ts`: particle counts, segment
@@ -33,6 +33,47 @@ same build as the local render at `http://localhost:3000`.
   distance. Re-run any time: `python tools/optimise.py`.
 - **FPS fix** — adaptive resolution, shared (per-type) procedural textures,
   shader-store registration for the accretion disks, clamped delta time.
+- **Reality Scan (Cheat-Engine-style scanner)** — first/next scan over ~330
+  live sim fields (planet/BH/delta state) with changed/unchanged/increased/
+  decreased/</>/≤/≥/= filters and iterative narrowing. Cheats (gravity,
+  time, freeze) are apply-able to the sandbox with two-step arm→confirm
+  execution (selection ≠ execution, per the atlat `GAME.SOUL` control flow).
+- **Game-vs-reality backtest + SYNC score** — live planet trajectories and
+  synthetic scenarios are propagated with a universal-variable Kepler solver
+  (reality) vs the sandbox integrator; per-scenario RMS/max deviation and a
+  simulation↔reality **sync %** (rank: Mortal→Adept→Magus→GOD). Offline
+  mirror: `python tools/backtest.py` → `tools/backtest-report.json`.
+  Export the reality report as TXT/JSON from the scan panel.
+- **Personas, cortex codes & split shadow** — your IP identity derives a
+  persona (archetype, aura effect, hues, personal cortex code). Primary and
+  mirrored shadow character bodies (torso/head/halo) stand in the mesh.
+  Cortex codes (personal code, WARP, ANTIGRAV, SPLIT, ECHO, SYNC…) load
+  effects; a **WAV alter** process reshapes spiral wave/C-curve data live.
+- **Cyberware bay** — prosthetic augments modelled on real 2025–26 advances
+  (BCI tactile neuroprostheses, LUKE/Hero/Atom Touch AI arms): Neuroport
+  (cortex loading), Kiroshi optics (on-screen body screening), Servo arm
+  (double-step cheats), Subdermal plating (+30% wake range).
+- **Magic cast system (Atomic → Magus → GOD)** — mana drawn from harvested
+  dimensions (backtested realities); tiered spells incl. Time Stop, Spatial
+  Slash, Eternal Body sector ward, Gravity Maelstrom, and **Atomic Release**.
+  Shadow Dissolution turns the shadow body into Mach-6 particles at balanced
+  mana — that balance is the trick that primes Atomic. **Grimware discovery**
+  skip-scans web-video phenomena via the ATLAS hub and decodes them into
+  castable spells with casting animations.
+- **ATLAS connector + presence relay** — direct scan interface to the ATLAS
+  hub (`VITE_ATLAS_URL`; endpoints `/api/feed`, `/api/search`, `/api/uptime`)
+  with a local atlat snapshot fallback. Live presence uses heartbeat beacons
+  (BroadcastChannel multi-tab built in; optional WebSocket relay:
+  `node server/presence-relay.mjs` + `VITE_PRESENCE_WS_URL`).
+- **Projector (no hard sleep)** — beyond the wake radius, sectors and bodies
+  are echo-projected (toroidally wrapped into the box, view-clamped) instead
+  of being force-slept: location persists, particles pause. Toggleable.
+- **Status report overlay** — live patch log (PATCH-001…009: symptom →
+  cause → solution) plus self-diagnosis that watches FPS, physics
+  finiteness, error signatures and backtest verdicts, searches known
+  patches first, and proposes/applies fixes in your IP-node context.
+- **Glass UI** — frosted-glass panels (blur + saturate), pill controls and
+  smooth menu transitions throughout.
 
 ## Run locally
 

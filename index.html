@@ -9,17 +9,49 @@
     body { overflow: hidden; background: #000; font-family: 'Segoe UI', sans-serif; }
     #renderCanvas { width: 100vw; height: 100vh; display: block; }
     #ui-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 10; }
-    .panel { pointer-events: auto; background: rgba(0, 10, 20, 0.92); border: 1px solid #00ffaa44; border-radius: 8px; padding: 16px; color: #00ffaa; font-size: 13px; backdrop-filter: blur(8px); }
-    #controls-panel { position: absolute; top: 20px; left: 20px; min-width: 300px; max-height: 80vh; overflow-y: auto; }
-    #info-panel { position: absolute; top: 20px; right: 20px; min-width: 280px; max-height: 60vh; overflow-y: auto; text-align: right; }
+    .panel { pointer-events: auto; background: linear-gradient(155deg, rgba(22,30,44,0.66), rgba(8,12,20,0.62)); border: 1px solid rgba(255,255,255,0.14); border-radius: 18px; padding: 16px; color: #d8ffef; font-size: 13px; backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%); box-shadow: 0 10px 36px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.09); transition: transform 0.35s cubic-bezier(0.22,1,0.36,1), box-shadow 0.35s; animation: panelIn 0.7s cubic-bezier(0.22,1,0.36,1) both; }
+    .panel:hover { transform: translateY(-2px); box-shadow: 0 16px 44px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.12); }
+    @keyframes panelIn { from { opacity: 0; transform: translateY(14px) scale(0.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
+    .panel::-webkit-scrollbar, .sector-list::-webkit-scrollbar { width: 6px; }
+    .panel::-webkit-scrollbar-thumb { background: rgba(0,255,170,0.35); border-radius: 3px; }
+    #controls-panel { position: absolute; top: 20px; left: 20px; min-width: 300px; max-height: 44vh; overflow-y: auto; animation-delay: 0.05s; }
+    #info-panel { position: absolute; top: 20px; right: 20px; min-width: 280px; max-height: 60vh; overflow-y: auto; text-align: right; animation-delay: 0.12s; }
+    #scanPanel { position: absolute; bottom: 20px; left: 20px; width: 350px; max-height: 42vh; overflow-y: auto; font-size: 12px; line-height: 1.55; animation-delay: 0.18s; }
+    #statusPanel { position: absolute; bottom: 20px; left: 50%; translate: -50% 0; width: 470px; max-width: 92vw; max-height: 38vh; overflow-y: auto; font-size: 12px; line-height: 1.55; animation-delay: 0.24s; }
+    .scan-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+    .scan-row select, .scan-row input { background: rgba(0,0,0,0.45); border: 1px solid rgba(0,255,170,0.4); color: #d8ffef; border-radius: 999px; padding: 5px 10px; font-size: 12px; }
+    .scan-row input { width: 90px; }
+    .cheat-grid { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+    .cheat-btn { background: rgba(0,255,170,0.10); border: 1px solid rgba(0,255,170,0.55); color: #00ffaa; border-radius: 999px; padding: 5px 12px; cursor: pointer; font-size: 11px; letter-spacing: 0.4px; transition: all 0.25s cubic-bezier(0.22,1,0.36,1); }
+    .cheat-btn:hover { background: rgba(0,255,170,0.28); transform: translateY(-1px); }
+    .cheat-btn:active { transform: scale(0.96); }
+    .cheat-btn.armed { background: rgba(255,170,0,0.85); border-color: #ffaa00; color: #1a1200; font-weight: bold; animation: pulseArm 0.8s ease-in-out infinite; }
+    @keyframes pulseArm { 0%,100% { box-shadow: 0 0 0 0 rgba(255,170,0,0.5); } 50% { box-shadow: 0 0 0 7px rgba(255,170,0,0); } }
+    .scan-count { color: #7df9ff; font-weight: bold; margin-bottom: 4px; }
+    #scan-log { margin-top: 8px; opacity: 0.85; font-size: 11px; border-top: 1px solid rgba(0,255,170,0.18); padding-top: 6px; }
+    .backtest-row.PASS { color: #5eff9a; }
+    .backtest-row.FAIL { color: #ff8a7a; }
+    .patch-card, .issue-card { background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.10); border-radius: 12px; padding: 8px 10px; margin: 6px 0; }
+    .issue-card { border-color: rgba(255,170,0,0.45); }
+    .patch-title, .issue-title { color: #7df9ff; font-weight: bold; font-size: 12px; }
+    .issue-title { color: #ffb35c; }
+    .patch-line { font-size: 11px; opacity: 0.88; }
+    .patch-fix { color: #5eff9a; opacity: 1; }
+    .patch-files { opacity: 0.55; font-family: monospace; }
+    .status-ok { color: #5eff9a; }
+    #status-context { color: #7df9ff; font-size: 11px; border-bottom: 1px solid rgba(0,255,170,0.2); padding-bottom: 6px; margin-bottom: 6px; }
+    #cast-overlay { position: fixed; top: 38%; left: 50%; transform: translate(-50%,-50%); z-index: 60; pointer-events: none; font-size: 54px; font-weight: 900; letter-spacing: 6px; color: #fff; text-shadow: 0 0 18px #00d4ff, 0 0 60px #00ffaa; opacity: 0; font-family: 'Segoe UI', sans-serif; }
+    #cast-overlay.show { animation: castFlash 1.8s cubic-bezier(0.22,1,0.36,1) both; }
+    @keyframes castFlash { 0% { opacity: 0; transform: translate(-50%,-50%) scale(0.7); letter-spacing: 2px; } 18% { opacity: 1; transform: translate(-50%,-50%) scale(1.08); letter-spacing: 10px; } 30% { transform: translate(-50%,-50%) scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%,-58%) scale(1.02); } }
     .panel h3 { margin-bottom: 12px; font-size: 14px; text-transform: uppercase; letter-spacing: 1px; border-bottom: 1px solid #00ffaa33; padding-bottom: 8px; }
     .control-row { margin-bottom: 12px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     .control-row label { min-width: 100px; font-size: 12px; opacity: 0.8; }
     .control-row input[type="range"] { flex: 1; min-width: 120px; accent-color: #00ffaa; }
     .control-row input[type="number"] { width: 60px; background: rgba(0,0,0,0.5); border: 1px solid #00ffaa44; color: #00ffaa; padding: 4px 8px; border-radius: 4px; }
     .control-row select { background: rgba(0,0,0,0.5); border: 1px solid #00ffaa44; color: #00ffaa; padding: 4px 8px; border-radius: 4px; }
-    .btn { background: transparent; border: 1px solid #00ffaa; color: #00ffaa; padding: 8px 16px; border-radius: 4px; cursor: pointer; transition: all 0.2s; font-size: 12px; }
-    .btn:hover { background: #00ffaa; color: #000; }
+    .btn { background: rgba(0,255,170,0.08); border: 1px solid rgba(0,255,170,0.6); color: #00ffaa; padding: 7px 16px; border-radius: 999px; cursor: pointer; transition: all 0.25s cubic-bezier(0.22,1,0.36,1); font-size: 12px; backdrop-filter: blur(8px); }
+    .btn:hover { background: rgba(0,255,170,0.85); color: #000; transform: translateY(-1px); box-shadow: 0 6px 18px rgba(0,255,170,0.35); }
+    .btn:active { transform: scale(0.97); }
     .btn.primary { background: #00ffaa; color: #000; }
     .sector-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
     .sector-item { display: flex; align-items: center; gap: 8px; background: rgba(0,255,170,0.05); padding: 8px; border-radius: 4px; border: 1px solid #00ffaa22; }
@@ -118,7 +150,104 @@
       <div id="mesh-destinations"></div>
       <h4>Mesh logins (this browser)</h4>
       <div id="mesh-logins"></div>
+      <h4>Live peers (presence relay)</h4>
+      <div id="mesh-peers"></div>
     </div>
+
+    <div id="scanPanel" class="panel">
+      <h3>Reality Scan · Sim Cheats</h3>
+      <div class="scan-row">
+        <button id="scan-first" class="cheat-btn">FIRST SCAN</button>
+        <select id="scan-filter">
+          <option value="changed">Changed value</option>
+          <option value="unchanged">Unchanged value</option>
+          <option value="increased">Increased value</option>
+          <option value="decreased">Decreased value</option>
+          <option value="greater">Greater than</option>
+          <option value="less">Less than</option>
+          <option value="equal">Equal to</option>
+          <option value="notEqual">Not equal to</option>
+        </select>
+        <input id="scan-value" type="number" placeholder="value" step="any">
+        <button id="scan-next" class="cheat-btn">NEXT SCAN</button>
+      </div>
+      <div id="scan-results">Scan the live simulation state (planet/BH/delta fields), change something in the sim, then Next Scan to isolate it.</div>
+      <h4 style="color:#00ffaa;margin:12px 0 4px 0;font-size:11px;letter-spacing:1px;">CHEATS — ARM, THEN CONFIRM TO EXECUTE</h4>
+      <div class="cheat-grid">
+        <button class="cheat-btn" data-cheat="grav2" data-label="GRAVITY ×2">GRAVITY ×2</button>
+        <button class="cheat-btn" data-cheat="gravHalf" data-label="GRAVITY ÷2">GRAVITY ÷2</button>
+        <button class="cheat-btn" data-cheat="time2" data-label="TIME ×2">TIME ×2</button>
+        <button class="cheat-btn" data-cheat="timeQuarter" data-label="TIME ÷4">TIME ÷4</button>
+        <button class="cheat-btn" data-cheat="freeze" data-label="FREEZE SIM">FREEZE SIM</button>
+        <button class="cheat-btn" data-cheat="resetCheats" data-label="RESET CHEATS">RESET CHEATS</button>
+      </div>
+      <div class="scan-row">
+        <button id="backtest-run" class="cheat-btn">RUN GAME-vs-REALITY BACKTEST</button>
+      </div>
+      <div id="backtest-results"></div>
+      <div id="sync-score" class="scan-count">SYNC simulation↔reality: — (run the backtest)</div>
+      <div class="scan-row">
+        <button id="export-txt" class="cheat-btn">EXPORT TXT</button>
+        <button id="export-json" class="cheat-btn">EXPORT JSON</button>
+      </div>
+      <h4 style="color:#00ffaa;margin:12px 0 4px 0;font-size:11px;letter-spacing:1px;">CYBERWARE BAY — PROSTHETIC AUGMENTS</h4>
+      <div id="cyberware-list" class="cheat-grid"></div>
+      <div class="mesh-dim">Based on 2025-26 advances: BCI tactile neuroprostheses (Pitt/Chicago), LUKE/Hero/Atom Touch AI arms. Hover an install button for its research basis + sim effect.</div>
+      <h4 style="color:#00ffaa;margin:12px 0 4px 0;font-size:11px;letter-spacing:1px;">CORTEX CONSOLE — CHEAT CODES</h4>
+      <div id="persona-info" class="mesh-dim">Persona materializes after IP location…</div>
+      <div class="scan-row">
+        <input id="cortex-input" type="text" placeholder="ENTER CODE" style="width:170px;text-transform:uppercase;">
+        <button id="cortex-load" class="cheat-btn">LOAD VIA CORTEX</button>
+      </div>
+      <div class="mesh-dim">Codes: your personal code (persona line) · WARP · ANTIGRAV · FREEZE · SPLIT · ECHO · SYNC · WAVEUP/WAVEDOWN · CURVEUP/CURVEDOWN · RESETALL</div>
+      <h4 style="color:#00ffaa;margin:12px 0 4px 0;font-size:11px;letter-spacing:1px;">WAV ALTER — WAVE / GAME DATA</h4>
+      <div class="scan-row">
+        <button class="cheat-btn" data-wave="tightness:up">WAVE TIGHTNESS ▲</button>
+        <button class="cheat-btn" data-wave="tightness:down">WAVE TIGHTNESS ▼</button>
+        <button class="cheat-btn" data-wave="curve:up">CURVE ▲</button>
+        <button class="cheat-btn" data-wave="curve:down">CURVE ▼</button>
+      </div>
+      <h4 style="color:#00ffaa;margin:12px 0 4px 0;font-size:11px;letter-spacing:1px;">MAGIC GRIMOIRE — ATOMIC → MAGUS → GOD</h4>
+      <div id="mana-label" class="scan-count">MANA —</div>
+      <div id="spell-list" class="cheat-grid"></div>
+      <div class="mesh-dim">Mana flows from harvested dimensions (backtested realities). Shadow Dissolution: dissolve into Mach-6 particles at balanced mana — that balance primes Atomic.</div>
+      <h4 style="color:#00ffaa;margin:12px 0 4px 0;font-size:11px;letter-spacing:1px;">GRIMWARE DISCOVERY — WEB VIDEO PHENOMENA</h4>
+      <div class="scan-row">
+        <input id="grimware-query" type="text" placeholder="magic casting phenomenon" style="width:200px;">
+        <button id="grimware-discover" class="cheat-btn">DISCOVER (SKIP-SCAN)</button>
+      </div>
+      <div id="grimware-results">Skip-scan web-video metadata via ATLAS → decode phenomenon → castable spell, with casting animation.</div>
+      <h4 style="color:#00ffaa;margin:12px 0 4px 0;font-size:11px;letter-spacing:1px;">ATLAS SYSTEM LINK</h4>
+      <div class="scan-row">
+        <button id="atlas-scan" class="cheat-btn">SCAN ATLAS INTERFACE</button>
+      </div>
+      <div id="atlas-status" class="mesh-dim">Not scanned yet. Set VITE_ATLAS_URL to link the live ATLAS hub; otherwise the local atlat snapshot is used.</div>
+      <h4 style="color:#00ffaa;margin:12px 0 4px 0;font-size:11px;letter-spacing:1px;">PROJECTOR + BODY SCREENING</h4>
+      <div class="scan-row">
+        <label><input type="checkbox" id="projector-toggle" checked> PROJECTOR: echo-project beyond radius (no hard sleep)</label>
+      </div>
+      <div class="scan-row">
+        <select id="body-filter">
+          <option value="all">All bodies</option>
+          <option value="screen">On screen (needs Kiroshi optics)</option>
+          <option value="bounds">In bounds</option>
+          <option value="outbounds">Out-of-bounds echoed</option>
+        </select>
+      </div>
+      <div id="bodies-list"></div>
+      <div id="scan-log"></div>
+    </div>
+
+    <div id="statusPanel" class="panel">
+      <h3>Status Report · Patch Log &amp; Live Diagnosis</h3>
+      <div id="status-context">locating node…</div>
+      <h4 style="color:#00ffaa;margin:8px 0 4px 0;font-size:11px;letter-spacing:1px;">ACTIVE ISSUES</h4>
+      <div id="status-issues"></div>
+      <h4 style="color:#00ffaa;margin:12px 0 4px 0;font-size:11px;letter-spacing:1px;">PATCHES APPLIED</h4>
+      <div id="status-patches"></div>
+    </div>
+
+    <div id="cast-overlay"></div>
 
     <div id="loading">Initializing Universe...</div>
   </div>
