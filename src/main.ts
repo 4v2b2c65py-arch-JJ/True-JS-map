@@ -8,6 +8,8 @@ import { DeltaPhysics } from "./DeltaPhysics";
 import { TextureAtlas } from "./TextureAtlas";
 import { PlanetManager, Planet, SectorTravelMarker, TrajectoryPoint } from "./PlanetSystem";
 import { NASAImagery } from "./NASAImagery";
+import { PERF_PROFILE, wrapIntoBox } from "./PerfProfile";
+import { detectIdentity, MeshIdentity } from "./Identity";
 
 // Universe Configuration based on NASA data / confined topology
 interface UniverseConfig {
@@ -69,6 +71,13 @@ class BlackHoleUniverseSandbox {
   private guiTexture: AdvancedDynamicTexture;
   private fpsCounter: number = 0;
   private lastFpsTime: number = performance.now();
+  private resolutionScale: number = 1;
+  private sleepCheckTime: number = 0;
+
+  // Mesh identity (IP-by-universe node)
+  private meshIdentity: MeshIdentity | null = null;
+  private meshNodePosition: Vector3 | null = null;
+  private meshMarker: Mesh | null = null;
 
   constructor() {
     this.initializeEngine();
@@ -77,20 +86,30 @@ class BlackHoleUniverseSandbox {
     this.createUniverse();
     this.setupUI();
     this.setupInput();
+    void this.setupMeshIdentity(); // async IP lookup: marker + HUD appear when resolved
     this.startRenderLoop();
     this.loadNASATextures();
   }
 
   private initializeEngine(): void {
     const canvas = document.getElementById("renderCanvas") as HTMLCanvasElement;
-    this.engine = new Engine(canvas, true, { 
-      preserveDrawingBuffer: true, 
+    this.engine = new Engine(canvas, true, {
+      preserveDrawingBuffer: false,
       stencil: true,
       antialias: true,
-      adaptToDeviceRatio: true
+      adaptToDeviceRatio: false
     });
-    
+    this.applyResolutionScale();
+
     window.addEventListener("resize", () => this.engine.resize());
+  }
+
+  // Resolution matched to this machine by tools/optimise.py (pixelRatioCap),
+  // then rebalanced at runtime to hold the target FPS (timing-SLA pattern).
+  private applyResolutionScale(): void {
+    const dpr = window.devicePixelRatio || 1;
+    const base = Math.min(1, PERF_PROFILE.pixelRatioCap / dpr);
+    this.engine.setHardwareScalingLevel(base * this.resolutionScale);
   }
 
   private initializeScene(): void {
@@ -101,10 +120,13 @@ class BlackHoleUniverseSandbox {
     this.camera = new ArcRotateCamera("camera", Math.PI / 2, Math.PI / 2.5, 150, Vector3.Zero(), this.scene);
     this.camera.attachControl(this.engine.getRenderingCanvas(), true);
     this.camera.wheelPrecision = 50;
-    this.camera.minZ = 0.1;
-    this.camera.maxZ = 100000;
+    // Finite-box framing: content lives inside ~contentRadius of the origin and
+    // the tesseract walls are at +/-BOX.halfSize, so the far plane only needs
+    // to cover the framed universe - not 100000 (depth precision / draw cost).
+    this.camera.minZ = PERF_PROFILE.cameraMinZ;
+    this.camera.maxZ = PERF_PROFILE.cameraFar;
     this.camera.lowerRadiusLimit = 5;
-    this.camera.upperRadiusLimit = 50000;
+    this.camera.upperRadiusLimit = PERF_PROFILE.cameraMaxRadius;
     
     // Lighting
     const ambientLight = new HemisphericLight("ambient", new Vector3(0, 1, 0), this.scene);
@@ -117,12 +139,17 @@ class BlackHoleUniverseSandbox {
     coreLight.diffuse = new Color3(1, 0.3, 0.1);
     coreLight.range = 500;
     
-    // Glow layer for accretion disks
-    const glowLayer = new GlowLayer("glow", this.scene, { mainTextureFixedSize: 256 });
-    glowLayer.intensity = 0.8;
-    
-    // Highlight layer for selection
-    const highlightLayer = new HighlightLayer("highlight", this.scene);
+    // Glow layer for accretion disks (size matched to this GPU by tools/optimise.py)
+    if (PERF_PROFILE.glowLayerEnabled) {
+      const glowLayer = new GlowLayer("glow", this.scene, { mainTextureFixedSize: PERF_PROFILE.glowLayerSize });
+      glowLayer.intensity = 0.8;
+    }
+
+    // Highlight layer renders the whole scene into an RTT every frame even
+    // with nothing selected; only create it when the profile asks for it.
+    if (PERF_PROFILE.highlightLayerEnabled) {
+      const highlightLayer = new HighlightLayer("highlight", this.scene);
+    }
   }
 
   private initializeSystems(): void {
@@ -262,7 +289,7 @@ class BlackHoleUniverseSandbox {
   }
 
   private createSectorVisual(sector: number, entry: Vector3, exit: Vector3, maxForce: number, crossings: number, mcpHash: string): void {
-    const color = new Color3().fromHSV((sector * 30) / 360, 0.8, 1);
+    const color = Color3.FromHSV((sector * 30) / 360, 0.8, 1);
     
     // Entry marker (green)
     const entryMesh = MeshBuilder.CreateSphere(`sector-${sector}-entry`, { diameter: 5 }, this.scene);
@@ -700,40 +727,159 @@ class BlackHoleUniverseSandbox {
     this.setModelType(this.currentModel === "flat" ? "round" : "flat");
   }
 
+  // IP-by-universe identity: place this login's labelled node in the mesh,
+  // then list every sector as a destination with its distance from the node.
+  private async setupMeshIdentity(): Promise<void> {
+    const { identity, logins } = await detectIdentity();
+    this.meshIdentity = identity;
+    this.meshNodePosition = new Vector3(identity.universeX, 80, identity.universeZ);
+
+    // In-scene marker + floating label
+    const marker = MeshBuilder.CreateSphere(`${identity.callsign}-marker`, { diameter: 7, segments: 16 }, this.scene);
+    marker.position.copyFrom(this.meshNodePosition);
+    const markerMat = new StandardMaterial(`${identity.callsign}-marker-mat`, this.scene);
+    markerMat.emissiveColor = new Color3(0.2, 0.9, 1);
+    markerMat.disableLighting = true;
+    marker.material = markerMat;
+    marker.metadata = { type: "mesh-node", callsign: identity.callsign };
+    this.meshMarker = marker;
+
+    const labelTex = new DynamicTexture(`${identity.callsign}-label`, { width: 1024, height: 192 }, this.scene, true);
+    const lctx = labelTex.getContext();
+    lctx.clearRect(0, 0, 1024, 192);
+    lctx.font = "bold 72px monospace";
+    lctx.fillStyle = "#7df9ff";
+    lctx.textAlign = "center";
+    lctx.fillText(identity.callsign, 512, 80);
+    lctx.font = "44px monospace";
+    lctx.fillStyle = "#cfefff";
+    const place = [identity.city, identity.country].filter(Boolean).join(", ");
+    lctx.fillText(`${place} · ${identity.ipMasked}`, 512, 150);
+    labelTex.update();
+    labelTex.hasAlpha = true;
+    const label = MeshBuilder.CreatePlane(`${identity.callsign}-label-plane`, { width: 110, height: 20.6 }, this.scene);
+    label.position.copyFrom(this.meshNodePosition).addInPlace(new Vector3(0, 26, 0));
+    label.billboardMode = Mesh.BILLBOARDMODE_ALL;
+    const labelMat = new StandardMaterial(`${identity.callsign}-label-mat`, this.scene);
+    labelMat.albedoTexture = labelTex;
+    labelMat.emissiveTexture = labelTex;
+    labelMat.disableLighting = true;
+    labelMat.alpha = 0.92;
+    label.material = labelMat;
+    label.isPickable = false;
+
+    this.renderMeshHud(identity, logins);
+  }
+
+  private renderMeshHud(identity: MeshIdentity, logins: MeshIdentity[]): void {
+    const make = (tag: string, cls: string, text: string): HTMLElement => {
+      const el = document.createElement(tag);
+      if (cls) el.className = cls;
+      el.textContent = text;
+      return el;
+    };
+
+    const identityEl = document.getElementById("mesh-identity");
+    if (identityEl) {
+      identityEl.textContent = "";
+      const place = [identity.city, identity.country].filter(Boolean).join(", ");
+      identityEl.append(
+        make("div", "mesh-callsign", `\u25C6 ${identity.callsign}`),
+        make("div", "", `IP ${identity.ipMasked} · ${place}`),
+        make("div", "", identity.org),
+        make("div", "mesh-dim", `node at (${Math.round(identity.universeX)}, ${Math.round(identity.universeZ)}) in universe coords`)
+      );
+    }
+
+    const destEl = document.getElementById("mesh-destinations");
+    if (destEl && this.meshNodePosition) {
+      destEl.textContent = "";
+      const destinations = Array.from(this.sectorBlackHoles.values())
+        .map(bh => ({ bh, dist: Vector3.Distance(this.meshNodePosition!, bh.position) }))
+        .sort((a, b) => a.dist - b.dist);
+      destinations.forEach(({ bh, dist }, i) => {
+        const row = make("div", "mesh-dest-row", "");
+        const label = make("span", "", `${i === 0 ? "\u25B8 nearest · " : ""}Sector ${bh.sector} — ${bh.id} · ${Math.round(dist)}u`);
+        const btn = make("button", "fly-btn", "FLY") as HTMLButtonElement;
+        btn.addEventListener("click", () => this.focusOnBlackHole(bh.id));
+        row.append(label, btn);
+        destEl.append(row);
+      });
+    }
+
+    const loginsEl = document.getElementById("mesh-logins");
+    if (loginsEl) {
+      loginsEl.textContent = "";
+      logins.forEach(l => {
+        const when = new Date(l.loginAt).toLocaleString();
+        loginsEl.append(make("div", "", `${l.callsign} · ${l.city}${l.country ? ", " + l.country : ""} · ${when}`));
+      });
+    }
+  }
+
   private startRenderLoop(): void {
+    this.animationTime = performance.now();
+    this.lastFpsTime = this.animationTime;
     this.engine.runRenderLoop(() => {
       const now = performance.now();
-      const deltaTime = (now - this.animationTime) / 1000;
+      // Clamp: first frame (and any hitch) must not inject a huge physics step
+      const deltaTime = Math.min((now - this.animationTime) / 1000, 0.05);
       this.animationTime = now;
-      
+
       // Update physics
       this.deltaPhysics.update(deltaTime);
-      
+
       // Update all black holes
       this.sectorBlackHoles.forEach(bh => bh.blackHole.update(deltaTime));
-      
+
       // Update planets
       this.planetManager.updateAll(deltaTime);
-      
+
       // Update trajectory visualizations
       this.updateTrajectoryVisualizations();
-      
+
       // Update universe map
       this.universeMap.update(deltaTime, this.camera.position);
-      
+
       // Tesseract wrapping
       this.applyTesseractWrapping();
-      
+
+      // Sleep distant sectors (checked at ~2 Hz, not per frame)
+      if (now - this.sleepCheckTime > 500) {
+        this.sleepCheckTime = now;
+        this.updateSectorSleep();
+      }
+
       // Render
       this.scene.render();
-      
-      // FPS counter
+
+      // FPS counter: engine-measured FPS, rebalanced resolution on SLA breach
       this.fpsCounter++;
       if (now - this.lastFpsTime >= 1000) {
-        this.updateFPS(this.fpsCounter);
+        const engineFps = this.engine.getFps();
+        this.updateFPS(engineFps > 0 ? Math.round(engineFps) : this.fpsCounter);
+        this.rebalanceResolution(engineFps);
         this.fpsCounter = 0;
         this.lastFpsTime = now;
       }
+    });
+  }
+
+  private rebalanceResolution(fps: number): void {
+    if (!PERF_PROFILE.adaptiveResolution || fps <= 0) return;
+    if (fps < PERF_PROFILE.targetFps - 10 && this.resolutionScale > PERF_PROFILE.adaptiveMinScale) {
+      this.resolutionScale = Math.max(PERF_PROFILE.adaptiveMinScale, this.resolutionScale * 0.85);
+      this.applyResolutionScale();
+    } else if (fps >= PERF_PROFILE.targetFps + 15 && this.resolutionScale < 1) {
+      this.resolutionScale = Math.min(1, this.resolutionScale * 1.1);
+      this.applyResolutionScale();
+    }
+  }
+
+  private updateSectorSleep(): void {
+    this.sectorBlackHoles.forEach(bh => {
+      const dist = Vector3.Distance(this.camera.position, bh.position);
+      bh.blackHole.setAwake(dist <= PERF_PROFILE.sleepDistance);
     });
   }
 
@@ -757,13 +903,22 @@ class BlackHoleUniverseSandbox {
 
   private applyTesseractWrapping(): void {
     if (!UNIVERSE_CONFIG.tesseractWrap) return;
-    
-    const maxDist = UNIVERSE_CONFIG.maxDistance;
-    const pos = this.camera.position;
-    
-    if (Math.abs(pos.x) > maxDist) pos.x = -Math.sign(pos.x) * maxDist * 0.9;
-    if (Math.abs(pos.y) > maxDist) pos.y = -Math.sign(pos.y) * maxDist * 0.9;
-    if (Math.abs(pos.z) > maxDist) pos.z = -Math.sign(pos.z) * maxDist * 0.9;
+
+    // Toroidal echo: fold the target into the finite box (period = box width)
+    // and shift the camera by the same offset, preserving the view vector.
+    // (Was: clamp-and-teleport position components past 25000, which tore the
+    // camera-target offset apart.)
+    const target = this.camera.target;
+    const wrapped = new Vector3(
+      wrapIntoBox(target.x),
+      wrapIntoBox(target.y),
+      wrapIntoBox(target.z)
+    );
+    if (!wrapped.equals(target)) {
+      const shift = wrapped.subtract(target);
+      this.camera.position.addInPlace(shift);
+      target.copyFrom(wrapped);
+    }
   }
 
   private updateInfoPanel(): void {

@@ -11,6 +11,12 @@ import {
 } from "@babylonjs/core";
 import { DeltaPhysics, DeltaZone } from "./DeltaPhysics";
 import { TextureAtlas } from "./TextureAtlas";
+import { PERF_PROFILE } from "./PerfProfile";
+import accretionVertexShader from "./shaders/accretionDisk.vertex.glsl?raw";
+import accretionFragmentShader from "./shaders/accretionDisk.fragment.glsl?raw";
+
+Effect.ShadersStore["accretionDiskVertexShader"] = accretionVertexShader;
+Effect.ShadersStore["accretionDiskFragmentShader"] = accretionFragmentShader;
 
 export interface BlackHoleConfig {
   id: string;
@@ -41,6 +47,7 @@ export class BlackHole {
   private glowLayer: GlowLayer | null = null;
   private animationTime: number = 0;
   private isDisposed: boolean = false;
+  private isAwake: boolean = true;
 
   constructor(
     scene: Scene, 
@@ -75,7 +82,7 @@ export class BlackHole {
     const radius = this.config.isCore ? 8 : 5;
     this.eventHorizon = MeshBuilder.CreateSphere(`${this.config.id}-horizon`, {
       diameter: radius * 2,
-      segments: 64
+      segments: PERF_PROFILE.horizonSphereSegments
     }, this.scene);
     
     this.eventHorizon.parent = this.rootNode;
@@ -247,7 +254,7 @@ export class BlackHole {
     paths.forEach((path, armIndex) => {
       const lines = MeshBuilder.CreateLines(`${this.config.id}-spiral-${armIndex}`, {
         points: path,
-        updatable: true
+        updatable: false
       }, this.scene);
       
       lines.parent = this.rootNode;
@@ -270,7 +277,7 @@ export class BlackHole {
     
     this.accretionDisk = MeshBuilder.CreateDisc(`${this.config.id}-disk`, {
       radius: outerRadius,
-      tessellation: 128,
+      tessellation: PERF_PROFILE.accretionDiscTessellation,
       sideOrientation: Mesh.DOUBLESIDE
     }, this.scene);
     
@@ -310,8 +317,8 @@ export class BlackHole {
 
   // Particle effects for matter falling in
   private createParticleEffects(): void {
-    // Inner accretion particles
-    const innerParticles = new ParticleSystem(`${this.config.id}-inner-particles`, 2000, this.scene);
+    // Inner accretion particles (capacity/rate matched to this machine by tools/optimise.py)
+    const innerParticles = new ParticleSystem(`${this.config.id}-inner-particles`, PERF_PROFILE.particleCapacityPerBlackHole, this.scene);
     innerParticles.particleTexture = this.textureAtlas.getParticleTexture();
     innerParticles.emitter = this.rootNode;
     innerParticles.minEmitBox = new Vector3(-15, -2, -15);
@@ -323,7 +330,7 @@ export class BlackHole {
     innerParticles.maxSize = 0.5;
     innerParticles.minLifeTime = 0.5;
     innerParticles.maxLifeTime = 2;
-    innerParticles.emitRate = 500;
+    innerParticles.emitRate = PERF_PROFILE.particleEmitRate;
     innerParticles.blendMode = ParticleSystem.BLENDMODE_ONEONE;
     innerParticles.gravity = new Vector3(0, -0.5, 0);
     innerParticles.direction1 = new Vector3(-1, -0.1, -1);
@@ -337,7 +344,8 @@ export class BlackHole {
     
     // Jet particles (polar jets)
     if (this.config.isCore) {
-      const jetParticles = new ParticleSystem(`${this.config.id}-jet-particles`, 500, this.scene);
+      const jetCapacity = Math.round(PERF_PROFILE.particleCapacityPerBlackHole * 0.5);
+      const jetParticles = new ParticleSystem(`${this.config.id}-jet-particles`, jetCapacity, this.scene);
       jetParticles.particleTexture = this.textureAtlas.getParticleTexture();
       jetParticles.emitter = this.rootNode;
       jetParticles.minEmitBox = new Vector3(-0.5, -2, -0.5);
@@ -349,7 +357,7 @@ export class BlackHole {
       jetParticles.maxSize = 0.2;
       jetParticles.minLifeTime = 0.2;
       jetParticles.maxLifeTime = 1;
-      jetParticles.emitRate = 200;
+      jetParticles.emitRate = Math.round(PERF_PROFILE.particleEmitRate * 0.4);
       jetParticles.blendMode = ParticleSystem.BLENDMODE_ONEONE;
       jetParticles.gravity = Vector3.Zero();
       jetParticles.direction1 = new Vector3(-0.1, 10, -0.1);
@@ -362,7 +370,7 @@ export class BlackHole {
       this.particleSystems.push(jetParticles);
       
       // Counter-jet
-      const counterJet = new ParticleSystem(`${this.config.id}-counterjet-particles`, 500, this.scene);
+      const counterJet = new ParticleSystem(`${this.config.id}-counterjet-particles`, jetCapacity, this.scene);
       counterJet.particleTexture = this.textureAtlas.getParticleTexture();
       counterJet.emitter = this.rootNode;
       counterJet.minEmitBox = new Vector3(-0.5, -2, -0.5);
@@ -374,7 +382,7 @@ export class BlackHole {
       counterJet.maxSize = 0.2;
       counterJet.minLifeTime = 0.2;
       counterJet.maxLifeTime = 1;
-      counterJet.emitRate = 200;
+      counterJet.emitRate = Math.round(PERF_PROFILE.particleEmitRate * 0.4);
       counterJet.blendMode = ParticleSystem.BLENDMODE_ONEONE;
       counterJet.gravity = Vector3.Zero();
       counterJet.direction1 = new Vector3(-0.1, -10, -0.1);
@@ -471,13 +479,21 @@ export class BlackHole {
       const pulse = 0.8 + Math.sin(this.animationTime * 2) * 0.2;
       this.cCurveMesh.material.emissiveIntensity = pulse;
     }
-    
-    // Update delta ring positions based on physics
-    const zones = this.deltaPhysics.getZones();
-    this.deltaRingMeshes.forEach((ring, layer) => {
-      const layerZones = zones.filter(z => z.layer === layer);
-      // Could update vertex positions here for dynamic delta movement
+  }
+
+  // Sleep/wake: distant sectors stop paying the awake penalty (render + particle
+  // CPU) and wake when the camera waypoint comes back inside sleepDistance.
+  setAwake(awake: boolean): void {
+    if (this.isDisposed || awake === this.isAwake) return;
+    this.isAwake = awake;
+    this.rootNode.setEnabled(awake);
+    this.particleSystems.forEach(ps => {
+      if (awake) ps.start(); else ps.stop();
     });
+  }
+
+  isAwakeNow(): boolean {
+    return this.isAwake;
   }
 
   // Configuration updates

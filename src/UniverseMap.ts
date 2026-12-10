@@ -9,6 +9,7 @@ import {
   AbstractMesh, Node, Matrix, Quaternion, Scalar, Ray, PickingInfo
 } from "@babylonjs/core";
 import { TextureAtlas } from "./TextureAtlas";
+import { BOX } from "./PerfProfile";
 import { SectorBlackHole } from "./main";
 
 export class UniverseMap {
@@ -32,8 +33,8 @@ export class UniverseMap {
   }
 
   private createTesseractBoundary(): void {
-    // The Faraday cage / tesseract wall that wraps the universe
-    const size = 25000;
+    // The Faraday cage / tesseract wall that wraps the universe (finite box)
+    const size = BOX.halfSize;
     
     // Create tesseract wireframe (4D cube projection)
     const vertices = [

@@ -33,6 +33,13 @@
     #loading { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #00ffaa; font-size: 18px; z-index: 100; display: none; }
     .delta-vis { height: 60px; background: rgba(0,0,0,0.3); border-radius: 4px; margin-top: 8px; position: relative; border: 1px solid #00ffaa22; }
     .delta-ring { position: absolute; top: 50%; transform: translateY(-50%); width: 8px; height: 8px; border-radius: 50%; background: #00ffaa; pointer-events: none; }
+    #meshPanel { position: absolute; bottom: 20px; right: 20px; width: 330px; max-height: 48vh; overflow-y: auto; font-size: 12px; line-height: 1.6; }
+    #meshPanel h4 { color: #00ffaa; margin: 12px 0 6px 0; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; }
+    .mesh-callsign { color: #7df9ff; font-size: 15px; font-weight: bold; }
+    .mesh-dim { opacity: 0.7; font-size: 11px; }
+    .mesh-dest-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 2px 0; }
+    .fly-btn { background: rgba(0,255,170,0.08); border: 1px solid #00ffaa; color: #00ffaa; border-radius: 4px; padding: 2px 8px; cursor: pointer; font-size: 10px; flex-shrink: 0; }
+    .fly-btn:hover { background: #00ffaa; color: #000; }
   </style>
 </head>
 <body>
@@ -102,6 +109,15 @@
       <div class="info-row"><span class="info-label">Max Density Zone</span><span class="info-value" id="info-maxzone">-</span></div>
       <div class="info-row"><span class="info-label">Active Sectors</span><span class="info-value" id="info-sectors">1</span></div>
       <div class="info-row"><span class="info-label">FPS</span><span class="info-value" id="info-fps">0</span></div>
+    </div>
+
+    <div id="meshPanel" class="panel">
+      <h3>IP Mesh Node</h3>
+      <div id="mesh-identity">Locating your node in the universe…</div>
+      <h4>Destinations from your node</h4>
+      <div id="mesh-destinations"></div>
+      <h4>Mesh logins (this browser)</h4>
+      <div id="mesh-logins"></div>
     </div>
 
     <div id="loading">Initializing Universe...</div>

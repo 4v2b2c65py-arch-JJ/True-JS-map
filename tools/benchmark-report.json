@@ -1,0 +1,102 @@
+{
+  "machine": {
+    "python": "3.11.9",
+    "platform": "Windows-10-10.0.26100-SP0",
+    "cpu": "AMD Ryzen 5 3600 6-Core Processor",
+    "logical_cpus": 12,
+    "ram_gb": 17.1,
+    "gpu": "Radeon RX 580 Series",
+    "gpu_vram_gb": 4.29,
+    "display": {
+      "w": 1440,
+      "h": 900,
+      "hz": 75
+    }
+  },
+  "js": {
+    "texture": {
+      "normalMap512Ms": 78.6448,
+      "checksum": 131255.7026921614
+    },
+    "particles": {
+      "particleFrameMsPer2000": 0.10270333333333342
+    },
+    "frame": {
+      "sceneCpuFrameMs": 0.03606083333333343,
+      "sink": 17977.112410744878
+    }
+  },
+  "bounce": {
+    "tracers": 2000,
+    "sim_seconds": 60.0,
+    "steps": 3600,
+    "wall_bounces": 10776,
+    "bounces_per_tracer_per_sec": 0.09,
+    "ops_per_sec": 96253,
+    "ms_per_frame_for_all_tracers": 62.335,
+    "speed_preserved_max_err": 0.0,
+    "all_inside_box": true,
+    "toroidal_fold_ok": true
+  },
+  "audit": {
+    "black_hole_count": "12",
+    "planets_per_bh_default": 4,
+    "particle_capacity_per_bh": [
+      2000.0,
+      500.0,
+      500.0
+    ],
+    "particle_emit_rate": [
+      500.0,
+      200.0,
+      200.0
+    ],
+    "planet_sphere_segments": "64",
+    "planet_detail_texture": null,
+    "camera_min_z": "0.1",
+    "camera_max_z": "100000",
+    "has_glow_layer": true,
+    "has_highlight_layer": true,
+    "shaders_registered": false,
+    "content_radius": 1942,
+    "box_half": 25000
+  },
+  "profile": {
+    "tier": "balanced",
+    "targetFps": 60,
+    "display": {
+      "w": 1440,
+      "h": 900,
+      "hz": 75
+    },
+    "pixelRatioCap": 1.25,
+    "adaptiveResolution": true,
+    "adaptiveMinScale": 0.5,
+    "particleCapacityPerBlackHole": 1014,
+    "particleEmitRate": 253,
+    "totalParticlesEst": 13168,
+    "planetSphereSegments": 48,
+    "horizonSphereSegments": 48,
+    "accretionDiscTessellation": 96,
+    "sharedDetailTextureSize": 512,
+    "glowLayerEnabled": true,
+    "glowLayerSize": 256,
+    "highlightLayerEnabled": false,
+    "morphUpdateHz": 10,
+    "cameraMinZ": 0.5,
+    "cameraFar": 9900,
+    "cameraMaxRadius": 5684,
+    "sleepDistance": 4184,
+    "boxHalfSize": 25000,
+    "boxPeriod": 50000,
+    "contentRadius": 1942
+  },
+  "estimates": {
+    "startup_texture_gen_before_s_est": 6.04,
+    "startup_texture_gen_after_s_est": 0.5,
+    "scene_cpu_frame_ms_est": 0.036,
+    "particle_cpu_ms_before_est": 5.14,
+    "particle_cpu_ms_after_est": 2.7,
+    "frame_budget_ms": 13.33
+  }
+}

@@ -10,6 +10,7 @@ import {
 } from "@babylonjs/core";
 import { DeltaPhysics, DeltaZone } from "./DeltaPhysics";
 import { TextureAtlas } from "./TextureAtlas";
+import { PERF_PROFILE, BOX } from "./PerfProfile";
 import { SectorBlackHole } from "./main";
 
 export interface PlanetConfig {
@@ -106,6 +107,14 @@ export class Planet {
   private currentMorphTarget: MorphShapeType = "sphere";
   private morphProgress: number = 0;
   private isMorphing: boolean = false;
+  private morphTimer: number = 0;
+  private morphBuffer: Float32Array | null = null;
+  private bhRootNode: TransformNode | null = null;
+  private coreNode: TransformNode | null = null;
+
+  // Detail (normal/roughness) textures are shared per planet type instead of
+  // regenerated per planet: 48 planets -> 4 generations at startup.
+  private static detailCache = new Map<string, { normal: DynamicTexture; roughness: DynamicTexture }>();
 
   constructor(
     scene: Scene,
@@ -136,10 +145,15 @@ export class Planet {
     this.rootNode = new TransformNode(`${config.id}-root`, scene);
     this.rootNode.position = parentPosition.clone();
     this.rootNode.metadata = { planetId: config.id, type: "planet" };
-    
+    this.bhRootNode = scene.getTransformNodeByName(`${config.parentBlackHoleId}-root`);
+    // Spawn at the planet's actual orbit offset (not at the BH centre, where
+    // distance=0 would make orbital velocity infinite in the trajectory trace)
+    this.rootNode.position.addInPlace(this.initialOrbitOffset());
+
     this.buildPlanet();
     this.createMorphTargets();
     this.calculateInitialTrajectory();
+    this.currentSector = this.getSectorAtPosition(this.getWorldPosition());
   }
 
   // SHA-based morph shape validation
@@ -184,15 +198,12 @@ export class Planet {
     if (!originalPositions) return;
     
     this.morphTargets.set("sphere", new Float32Array(originalPositions));
-    
-    // Generate morphed vertex positions for each shape type
-    const shapes: MorphShapeType[] = [
-      "egg", "plate", "torus", "peanut", "teardrop", "cube", "spindle", "lens", "irregular"
-    ];
-    
-    shapes.forEach(shape => {
-      this.morphTargets.set(shape, this.generateMorphVertices(originalPositions, shape));
-    });
+
+    // Only the shape this planet actually morphs to needs a target buffer
+    // (was: all 9 shapes generated per planet at startup).
+    if (this.config.morphShape !== "sphere") {
+      this.morphTargets.set(this.config.morphShape, this.generateMorphVertices(originalPositions, this.config.morphShape));
+    }
   }
 
   private generateMorphVertices(basePositions: Float32Array, shape: MorphShapeType): Float32Array {
@@ -277,22 +288,31 @@ export class Planet {
 
   private animateMorph(deltaTime: number): void {
     if (!this.planetMesh || this.config.morphShape === "sphere") return;
-    
-    // Morph oscillation
-    this.morphProgress += deltaTime * this.config.morphSpeed;
+
+    // Morph is a slow sine (period seconds): sampling at morphUpdateHz is
+    // visually identical and avoids a full vertex upload every frame.
+    this.morphTimer += deltaTime;
+    if (this.morphTimer < 1 / PERF_PROFILE.morphUpdateHz) return;
+    const step = this.morphTimer;
+    this.morphTimer = 0;
+
+    this.morphProgress += step * this.config.morphSpeed;
     const progress = (Math.sin(this.morphProgress + this.config.morphPhase) + 1) / 2;
-    
-    // Interpolate between sphere and target shape
+
     const baseVertices = this.morphTargets.get("sphere")!;
     const targetVertices = this.morphTargets.get(this.config.morphShape)!;
-    const currentVertices = new Float32Array(baseVertices.length);
-    
+    if (!targetVertices) return;
+    if (!this.morphBuffer || this.morphBuffer.length !== baseVertices.length) {
+      this.morphBuffer = new Float32Array(baseVertices.length);
+    }
+    const currentVertices = this.morphBuffer;
+
     const morphAmount = this.config.morphIntensity * progress;
-    
+
     for (let i = 0; i < baseVertices.length; i++) {
       currentVertices[i] = baseVertices[i] + (targetVertices[i] - baseVertices[i]) * morphAmount;
     }
-    
+
     this.planetMesh.setVerticesData(VertexBuffer.PositionKind, currentVertices);
     this.planetMesh.refreshBoundingInfo();
   }
@@ -337,7 +357,7 @@ export class Planet {
   }
 
   private createPlanetMesh(): void {
-    const segments = 64;
+    const segments = PERF_PROFILE.planetSphereSegments;
     this.planetMesh = MeshBuilder.CreateSphere(`${this.config.id}-mesh`, {
       diameter: this.config.radius * 2,
       segments
@@ -349,10 +369,10 @@ export class Planet {
     // PBR material with procedural texture
     const mat = new PBRMaterial(`${this.config.id}-mat`, this.scene);
     
-    // Base texture from atlas
+    // Base texture from atlas (shared instance, no per-planet clone/upload)
     const baseTexture = this.textureAtlas.getPlanet(this.config.type);
     if (baseTexture) {
-      mat.albedoTexture = baseTexture.clone();
+      mat.albedoTexture = baseTexture;
       mat.albedoTexture.wrapU = Constants.TEXTURE_WRAP_ADDRESS;
       mat.albedoTexture.wrapV = Constants.TEXTURE_WRAP_ADDRESS;
     }
@@ -378,21 +398,22 @@ export class Planet {
   }
 
   private addProceduralDetailMaps(mat: PBRMaterial): void {
-    // Normal map from noise
-    const normalTexture = this.generateNormalMap();
-    mat.normalTexture = normalTexture;
+    let cached = Planet.detailCache.get(this.config.type);
+    if (!cached) {
+      cached = { normal: this.generateNormalMap(), roughness: this.generateRoughnessMap() };
+      Planet.detailCache.set(this.config.type, cached);
+    }
+    mat.normalTexture = cached.normal;
     mat.normalTexture.wrapU = Constants.TEXTURE_WRAP_ADDRESS;
     mat.normalTexture.wrapV = Constants.TEXTURE_WRAP_ADDRESS;
-    
-    // Roughness variation
-    const roughnessTexture = this.generateRoughnessMap();
-    mat.roughnessTexture = roughnessTexture;
+
+    mat.roughnessTexture = cached.roughness;
     mat.roughnessTexture.wrapU = Constants.TEXTURE_WRAP_ADDRESS;
     mat.roughnessTexture.wrapV = Constants.TEXTURE_WRAP_ADDRESS;
   }
 
   private generateNormalMap(): DynamicTexture {
-    const size = 512;
+    const size = PERF_PROFILE.sharedDetailTextureSize;
     const texture = new DynamicTexture(`${this.config.id}-normal`, { width: size, height: size }, this.scene, true);
     const ctx = texture.getContext();
     const imageData = ctx.createImageData(size, size);
@@ -427,7 +448,7 @@ export class Planet {
   }
 
   private generateRoughnessMap(): DynamicTexture {
-    const size = 512;
+    const size = PERF_PROFILE.sharedDetailTextureSize;
     const texture = new DynamicTexture(`${this.config.id}-roughness`, { width: size, height: size }, this.scene, true);
     const ctx = texture.getContext();
     const imageData = ctx.createImageData(size, size);
@@ -632,7 +653,7 @@ export class Planet {
       updatable: true
     }, this.scene);
     
-    this.trajectoryLine.parent = this.rootNode.getScene().getTransformNodeByName(`${this.config.parentBlackHoleId}-root`) || this.rootNode;
+    // Trajectory points are world-space: leave unparented (scene root)
     this.trajectoryLine.color = new Color3(0, 1, 0.6);
     this.trajectoryLine.alpha = 0.5;
     this.trajectoryLine.isPickable = false;
@@ -640,15 +661,16 @@ export class Planet {
 
   // Calculate trajectory using delta physics and black hole gravity
   private calculateInitialTrajectory(): void {
-    const parentBH = this.rootNode.parent;
-    if (!parentBH) return;
-    
-    const bhPosition = parentBH.position;
+    const bhNode = this.bhRootNode ?? this.scene.getTransformNodeByName(`${this.config.parentBlackHoleId}-root`);
+    if (!bhNode) return;
+
+    const bhPosition = bhNode.position;
     const planetPosition = this.getWorldPosition();
     
     // Calculate orbital elements
     const toPlanet = planetPosition.subtract(bhPosition);
     const distance = toPlanet.length();
+    if (distance < 1e-3) return;
     const velocity = this.calculateOrbitalVelocity(distance);
     
     // Simulate trajectory over multiple orbits
@@ -677,7 +699,15 @@ export class Planet {
       // Velocity Verlet integration
       vel.addInPlace(accel.scale(dt));
       pos.addInPlace(vel.scale(dt));
-      
+
+      // Finite cubic box ("fourth wall"): hitting a wall bounces the traveller
+      // back into the box with reflected velocity - trajectory changes, speed
+      // preserved. Walls at +/-BOX.halfSize on every axis (tesseract boundary).
+      const half = BOX.halfSize;
+      if (pos.x > half || pos.x < -half) { pos.x = pos.x > half ? 2 * half - pos.x : -2 * half - pos.x; vel.x = -vel.x; }
+      if (pos.y > half || pos.y < -half) { pos.y = pos.y > half ? 2 * half - pos.y : -2 * half - pos.y; vel.y = -vel.y; }
+      if (pos.z > half || pos.z < -half) { pos.z = pos.z > half ? 2 * half - pos.z : -2 * half - pos.z; vel.z = -vel.z; }
+
       // Determine sector
       const sector = this.getSectorAtPosition(pos);
       
@@ -715,9 +745,24 @@ export class Planet {
     return this.rootNode.getAbsolutePosition();
   }
 
+  private initialOrbitOffset(): Vector3 {
+    const inclination = this.config.orbitInclination * Math.PI / 180;
+    const e = this.config.orbitEccentricity;
+    const a = this.config.orbitRadius;
+    const r = a * (1 - e * e) / (1 + e * Math.cos(this.orbitAngle));
+    return new Vector3(
+      r * Math.cos(this.orbitAngle),
+      r * Math.sin(this.orbitAngle) * Math.sin(inclination),
+      r * Math.sin(this.orbitAngle) * Math.cos(inclination)
+    );
+  }
+
   private getSectorAtPosition(position: Vector3): number {
-    // Determine which sector based on angle from core
-    const core = this.rootNode.getScene().getTransformNodeByName("core-root");
+    // Determine which sector based on angle from core (node cached, not searched per call)
+    if (!this.coreNode) {
+      this.coreNode = this.rootNode.getScene().getTransformNodeByName("core-root");
+    }
+    const core = this.coreNode;
     if (!core) return 0;
     
     const toPos = position.subtract(core.position);
@@ -757,11 +802,16 @@ export class Planet {
     }
     
     const marker = this.sectorMarkers.get(toSector)!;
-    marker.trajectory.push(this.trajectoryPoints[this.trajectoryPoints.length - 1]);
-    marker.maxForce = Math.max(marker.maxForce, this.trajectoryPoints[this.trajectoryPoints.length - 1].force);
-    
-    if (this.trajectoryPoints[this.trajectoryPoints.length - 1].deltaZone) {
-      marker.deltaCrossings++;
+    // trajectoryPoints can be empty when a sector change is recorded before any
+    // trajectory step exists (first update). Guard: indexing [-1] here threw
+    // every frame before scene.render(), pinning the FPS counter at 0.
+    const lastPoint = this.trajectoryPoints[this.trajectoryPoints.length - 1];
+    if (lastPoint) {
+      marker.trajectory.push(lastPoint);
+      marker.maxForce = Math.max(marker.maxForce, lastPoint.force);
+      if (lastPoint.deltaZone) {
+        marker.deltaCrossings++;
+      }
     }
   }
 
@@ -789,7 +839,6 @@ export class Planet {
       updatable: true
     }, this.scene);
     
-    this.trajectoryLine.parent = this.rootNode.parent || this.rootNode;
     this.trajectoryLine.color = new Color3(0, 1, 0.6);
     this.trajectoryLine.alpha = 0.5;
     this.trajectoryLine.isPickable = false;
@@ -805,23 +854,25 @@ export class Planet {
     const orbitSpeed = (Math.PI * 2) / this.config.orbitPeriod;
     this.orbitAngle += orbitSpeed * deltaTime;
     
-    // Position relative to parent black hole
-    const parentBH = this.rootNode.parent;
-    if (parentBH) {
+    // Position relative to parent black hole (root is unparented by design;
+    // orbit offset is applied in world space around the cached BH node)
+    const bhNode = this.bhRootNode;
+    if (bhNode) {
       const orbitRadius = this.config.orbitRadius;
       const inclination = this.config.orbitInclination * Math.PI / 180;
       const eccentricity = this.config.orbitEccentricity;
-      
+
       // Elliptical orbit
       const e = eccentricity;
       const a = orbitRadius;
       const r = a * (1 - e * e) / (1 + e * Math.cos(this.orbitAngle));
-      
+
       const x = r * Math.cos(this.orbitAngle);
       const z = r * Math.sin(this.orbitAngle) * Math.cos(inclination);
       const y = r * Math.sin(this.orbitAngle) * Math.sin(inclination);
-      
-      this.rootNode.position = new Vector3(x, y, z);
+
+      const bp = bhNode.position;
+      this.rootNode.position.copyFromFloats(bp.x + x, bp.y + y, bp.z + z);
     }
     
     // Planet rotation
