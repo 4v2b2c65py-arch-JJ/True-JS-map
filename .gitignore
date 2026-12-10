@@ -7,3 +7,6 @@ dist/
 .idea/
 *.tsbuildinfo
 .vercel
+
+.vercel
+.env*

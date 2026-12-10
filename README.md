@@ -5,6 +5,10 @@ network, 48 morphing planets with delta-physics trajectories, accretion disks
 (custom GLSL shaders), and a tesseract **finite cubic box** (walls at ±25,000)
 that the whole universe lives inside.
 
+**Live:** https://true-js-map.vercel.app — Vercel production deployment
+(project `true-js-map`, scope `jjonthelaptop-5497s-projects`). This is the
+same build as the local render at `http://localhost:3000`.
+
 ## Features
 
 - **Delta physics** — 72 clock zones × 4 layers driving C-curves, spiral arms
@@ -58,6 +62,11 @@ vercel deploy --prod
 
 The localhost render (`http://localhost:3000`) and the Vercel deployment run
 the identical build.
+
+This repo is deployed via CLI (`vercel deploy --prod`) at
+https://true-js-map.vercel.app — re-run that command to redeploy after
+pushing changes, or connect the GitHub repo in the Vercel dashboard for
+automatic deployments on push.
 
 ## Repository
 
