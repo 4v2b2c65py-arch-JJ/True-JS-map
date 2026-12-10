@@ -33,6 +33,9 @@ export const SPELLS: SpellDef[] = [
   { id: "spatialSlash", name: "Spatial Slash", tier: "TIER 8", cost: 18, cooldownSec: 8, unlockSync: 0, phrase: "WORLD SLASH", effect: "Cuts space: camera jumps to the nearest sector.", kind: "slash" },
   { id: "maelstrom", name: "Gravity Maelstrom", tier: "TIER 6", cost: 22, cooldownSec: 15, unlockSync: 0, phrase: "MAELSTROM", effect: "Gravity surges and the spiral wave tightens hard.", kind: "maelstrom" },
   { id: "eternalBody", name: "Eternal Body", tier: "TIER 4", cost: 12, cooldownSec: 30, unlockSync: 0, phrase: "ETERNAL BODY", effect: "Wards your home sector beyond lifespan: it never sleeps.", kind: "eternal" },
+  { id: "bloodHeal", name: "Blood Reconstitution", tier: "TIER 4", cost: 10, cooldownSec: 20, unlockSync: 0, phrase: "BLOOD RECONSTITUTION", effect: "Blood magic fairly reheals you slowly: mana flows back and sleeping sectors wake, memory-tied; aged blood (production cycles) heals slower.", kind: "bloodHeal" },
+  { id: "bloodAssimilate", name: "Blood Assimilation", tier: "TIER 8", cost: 25, cooldownSec: 30, unlockSync: 0, phrase: "ASSIMILATE MEMORY", effect: "Partition values by name, hold historical emblems, then assimilate+extract another memory and near-replicate (usurp) its ability at a small karma cost.", kind: "bloodAssimilate" },
+  { id: "greyMatter", name: "Grey Matter", tier: "TIER 6", cost: 15, cooldownSec: 15, unlockSync: 0, phrase: "GREY MATTER", effect: "Arthur Grey Lewin's steam: dissociation deepens the senses (randomiser-enhanced), vision is NOT affected, and gravity/time are evened halfway home.", kind: "greyMatter" },
 ];
 
 // ---------------------------------------------------------- grimware decoding
@@ -89,9 +92,11 @@ export class MagicSystem {
   }
 
   /** Mana cap: base 50 + sync score + harvested dimensions (each backtested
-   *  simulated reality feeds the reserve: more dimensions synced, deeper pool). */
-  cap(syncScore: number | null, dimensionsHarvested: number = 0): number {
-    return 50 + (syncScore ?? 0) + dimensionsHarvested * 5;
+   *  simulated reality feeds the reserve: more dimensions synced, deeper pool).
+   *  `soulBonus` is the SoulFate cap bonus: maximised limits + contracted
+   *  souls (+ immortal transcendence) raise the ceiling itself. */
+  cap(syncScore: number | null, dimensionsHarvested: number = 0, soulBonus: number = 0): number {
+    return 50 + (syncScore ?? 0) + dimensionsHarvested * 5 + soulBonus;
   }
 
   /** Rank ladder by reality sync: Mortal -> Adept -> Magus -> GOD. */
@@ -103,19 +108,25 @@ export class MagicSystem {
     return "MORTAL";
   }
 
-  regen(dt: number, syncScore: number | null, dimensionsHarvested: number = 0): void {
-    const rate = 4 * (1 + (syncScore ?? 0) / 50) + dimensionsHarvested * 0.6;
-    this.mana = Math.min(this.cap(syncScore, dimensionsHarvested), this.mana + dt * rate);
+  regen(dt: number, syncScore: number | null, dimensionsHarvested: number = 0, soulBonus: number = 0, flowMultiplier: number = 1): void {
+    const rate = (4 * (1 + (syncScore ?? 0) / 50) + dimensionsHarvested * 0.6) * flowMultiplier;
+    this.mana = Math.min(this.cap(syncScore, dimensionsHarvested, soulBonus), this.mana + dt * rate);
   }
 
   /** Balanced reserve: mana >=95% of cap — Shadow's Atomic trick condition. */
-  isBalanced(syncScore: number | null, dimensionsHarvested: number = 0): boolean {
-    return this.mana >= this.cap(syncScore, dimensionsHarvested) * 0.95;
+  isBalanced(syncScore: number | null, dimensionsHarvested: number = 0, soulBonus: number = 0): boolean {
+    return this.mana >= this.cap(syncScore, dimensionsHarvested, soulBonus) * 0.95;
   }
 
-  check(spell: SpellDef, syncScore: number | null, opts?: { shadowPrimed?: boolean }): string | null {
+  check(spell: SpellDef, syncScore: number | null, opts?: { shadowPrimed?: boolean; questionReality?: boolean }): string | null {
     const sync = syncScore ?? 0;
-    const atomicPrimed = spell.id === "atomic" && !!opts?.shadowPrimed;
+    const atomicPrimed = spell.id === "atomic" && (!!opts?.shadowPrimed || !!opts?.questionReality);
+    // QUESTION REALITY: conventional cast restrictions are bugs — broken free.
+    if (opts?.questionReality) {
+      const endsQ = this.cooldownEnds.get(spell.id) ?? 0;
+      if (performance.now() < endsQ) return `${spell.name} on cooldown (${Math.ceil((endsQ - performance.now()) / 1000)}s).`;
+      return null;
+    }
     if (sync < spell.unlockSync && !atomicPrimed) return `${spell.name} locked — needs ${spell.unlockSync}% reality sync (yours: ${sync.toFixed(1)}%). Run the backtest, or prime Atomic via Shadow Dissolution at balanced mana.`;
     if (this.mana < spell.cost) return `Insufficient mana for ${spell.name} (${this.mana.toFixed(0)}/${spell.cost}). Mana flows from harvested dimensions: run backtests to raise the cap.`;
     if (this.mana < spell.cost) return `Insufficient mana for ${spell.name} (${this.mana.toFixed(0)}/${spell.cost}). Mana regenerates; backtest sync raises the cap.`;

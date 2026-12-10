@@ -17,6 +17,12 @@ import { derivePersona, archetypeFor, Persona } from "./Persona";
 import { CyberwareBay, AUGMENTS } from "./Cyberware";
 import { scanAtlas, discoverGrimware } from "./AtlasConnector";
 import { MagicSystem, SPELLS, SpellDef } from "./MagicCast";
+import { JesterDeck, SkillCard } from "./JesterDeck";
+import { SoulContractSystem, SoulProfile } from "./SoulFate";
+import { BloodMagicSystem, emblemFor, MemoryTarget } from "./BloodMagic";
+import { GreyMatterSystem } from "./GreyMatter";
+import { CortexNetwork } from "./CortexNetwork";
+import { QuestionReality } from "./QuestionReality";
 
 // Universe Configuration based on NASA data / confined topology
 interface UniverseConfig {
@@ -101,6 +107,16 @@ class BlackHoleUniverseSandbox {
   private sectorProxies: Map<string, TransformNode> = new Map();
   private shadowPrimedForAtomic: boolean = false;
   private dissolve: { from: Vector3; to: Vector3; start: number; durMs: number } | null = null;
+  private jester: JesterDeck | null = null;
+  private souls: SoulContractSystem = new SoulContractSystem();
+  private blood: BloodMagicSystem = new BloodMagicSystem(24);
+  private grey: GreyMatterSystem = new GreyMatterSystem();
+  private bloodHealUntil = 0;
+  private bloodHealCycleAcc = 0;
+  private bloodWakeAcc = 0;
+  private bloodFields: { id: string; label: string; value: number }[] | null = null;
+  private cortexNet: CortexNetwork | null = null;
+  private questionReality: QuestionReality = new QuestionReality();
 
   // Reality scanner / cheats / presence / status
   private scanner: ValueScanner = new ValueScanner();
@@ -119,9 +135,16 @@ class BlackHoleUniverseSandbox {
       const def = this.cyberware.describe(id);
       this.scanLog(`CYBERWARE ${installed ? "INSTALLED" : "REMOVED"}: ${def?.name ?? id} — ${def?.effect ?? ""}`);
       if (id === "kiroshi") this.renderBodies();
+      this.routeCortexSignal("cyberware", `${id}:${installed ? "install" : "remove"}`);
       this.renderStatusPanel();
     });
-    this.reporter.onChange = () => this.renderStatusPanel();
+    this.reporter.onChange = () => {
+      this.renderStatusPanel();
+      // A bug found internally arises the keyword: QUESTION REALITY.
+      if (this.reporter.issues.length > 0 && !this.questionReality.isUnlocked()) {
+        this.enterQuestionReality(`internal bug found: ${this.reporter.issues[0].title}`);
+      }
+    };
     window.addEventListener("error", (ev) => {
       if (ev.message) this.reporter.reportError(ev.message);
     });
@@ -661,6 +684,8 @@ class BlackHoleUniverseSandbox {
     }
   }
 
+  private focusOnBlackHole(id: string): void { this.focusOnSector(id); }
+
   private animateCameraTo(target: Vector3, duration: number): void {
     const startPos = this.camera.position.clone();
     const startTime = performance.now();
@@ -779,7 +804,7 @@ class BlackHoleUniverseSandbox {
   // then list every sector as a destination with its distance from the node.
   // Humanoid character body for a persona: torso capsule, head, halo, base ring,
   // identity-coloured emissive materials, billboard label. Children of a root at pos.
-  private buildCharacterBody(name: string, pos: Vector3, hueDegrees: number, labelTop: string, labelSub: string): TransformNode {
+  private buildCharacterBody(name: string, pos: Vector3, hueDegrees: number, labelTop: string, labelSub: string, jesterHat: boolean = false): TransformNode {
     const root = new TransformNode(`${name}-body`, this.scene);
     root.position.copyFrom(pos);
     root.metadata = { type: "persona-body", callsign: name };
@@ -804,6 +829,38 @@ class BlackHoleUniverseSandbox {
     head.parent = root;
     head.material = bodyMat;
     head.isPickable = false;
+
+    // The Jester hat (shadow body only): three tilted cones tipped with
+    // gold bells — the split persona deals the skill deck (JesterDeck).
+    if (jesterHat) {
+      const hatMat = new StandardMaterial(`${name}-jester-hat-mat`, this.scene);
+      hatMat.emissiveColor = new Color3(0.85, 0.25, 0.75).scale(0.7);
+      hatMat.diffuseColor = new Color3(0.85, 0.25, 0.75);
+      const bellMat = new StandardMaterial(`${name}-jester-bell-mat`, this.scene);
+      bellMat.emissiveColor = new Color3(1, 0.8, 0.25);
+      bellMat.disableLighting = true;
+      const band = MeshBuilder.CreateTorus(`${name}-jester-band`, { diameter: 3.9, thickness: 0.45, tessellation: 20 }, this.scene);
+      band.position.set(0, 13.9, 0);
+      band.rotation.x = Math.PI / 2;
+      band.parent = root;
+      band.material = hatMat;
+      band.isPickable = false;
+      for (let i = 0; i < 3; i++) {
+        const ang = (i / 3) * Math.PI * 2 + 0.5;
+        const cone = MeshBuilder.CreateCylinder(`${name}-jester-cone-${i}`, { diameterTop: 0.05, diameterBottom: 1.25, height: 3.4, tessellation: 10 }, this.scene);
+        cone.position.set(Math.cos(ang) * 1.05, 15.2, Math.sin(ang) * 1.05);
+        cone.rotation.z = Math.cos(ang) * 0.62;
+        cone.rotation.x = -Math.sin(ang) * 0.62;
+        cone.parent = root;
+        cone.material = hatMat;
+        cone.isPickable = false;
+        const bell = MeshBuilder.CreateSphere(`${name}-jester-bell-${i}`, { diameter: 0.85, segments: 10 }, this.scene);
+        bell.position.set(Math.cos(ang) * 2.15, 16.5, Math.sin(ang) * 2.15);
+        bell.parent = root;
+        bell.material = bellMat;
+        bell.isPickable = false;
+      }
+    }
 
     const haloMat = new StandardMaterial(`${name}-halo-mat`, this.scene);
     haloMat.emissiveColor = glowCol;
@@ -884,7 +941,7 @@ class BlackHoleUniverseSandbox {
     // Split shadow persona: mirrored through the box centre (toroidal fold)
     this.shadowPosition = new Vector3(wrapIntoBox(-identity.universeX), 80, wrapIntoBox(-identity.universeZ));
     this.shadowRoot = this.buildCharacterBody(persona.shadowName, this.shadowPosition, persona.hueShadow,
-      persona.shadowName, `split persona · ${persona.archetype}`);
+      persona.shadowName, `split persona · ${persona.archetype}`, true); // the Jester wears the hat
     // Link line between personas (the split)
     const link = MeshBuilder.CreateLines(`${identity.callsign}-split-link`, {
       points: [this.meshNodePosition.clone(), this.shadowPosition.clone()],
@@ -896,20 +953,46 @@ class BlackHoleUniverseSandbox {
 
     const personaInfo = document.getElementById("persona-info");
     if (personaInfo) {
-      personaInfo.textContent = `${persona.archetype} · effect: ${persona.effect} · rank: ${this.magic.rank(this.syncScore)} · your cortex code: ${persona.personalCode}`;
+      personaInfo.textContent = `${persona.archetype} · effect: ${persona.effect} · rank: ${this.rankTitle()} · your cortex code: ${persona.personalCode}`;
     }
+
+    // The Jester deals: deck seeded by this identity (deterministic for
+    // your login, different for every other). Blood age seeded likewise.
+    this.jester = new JesterDeck(`${identity.callsign}|${persona.personalCode}|${identity.ipMasked}`);
+    const bloodSeed = Array.from(identity.callsign).reduce((h, c) => ((h * 31) + c.charCodeAt(0)) >>> 0, 7);
+    this.blood = new BloodMagicSystem(18 + (bloodSeed % 42));
+    this.renderJesterHand();
+    this.syncSoulProfiles();
+    this.renderSoulPanel();
+    this.renderBloodPanel();
+    this.renderGreyPanel();
 
     this.renderMeshHud(identity, logins);
 
     // Live presence: heartbeat beacons, peer nodes appear in the mesh
     this.presence = new PresenceRelay(identity, (peers) => this.syncPeers(peers));
     this.presence.start();
+
+    // Cortex network card: cortex signals → blood transmitter (frequency) →
+    // direct IP/server routing (SeedGate stub replaced). Cyberware routed
+    // this way works easier and connects by identity.
+    this.cortexNet = new CortexNetwork({
+      identityLabel: `${identity.callsign}@${identity.ipMasked}`,
+      getBloodFreqHz: () => this.blood.transmitterFrequency(),
+      hasDirectCard: () => this.cyberware.has("netcard"),
+      onReceive: (pkt) => {
+        this.scanLog(`CORTEX PACKET RECEIVED @${pkt.freqHz}Hz from ${pkt.from}: [${pkt.kind}] ${pkt.payload}${pkt.latched ? " (latch replay)" : ""}.`);
+        this.renderCortexPanel();
+      },
+    });
+    this.cortexNet.start();
+    this.renderCortexPanel();
   }
 
   private syncPeers(peers: PeerNode[]): void {
     this.lastPeers = peers;
     const seen = new Set<string>();
-    const sleepR = PERF_PROFILE.sleepDistance * (this.cyberware.has("armor") ? 1.3 : 1);
+    const sleepR = PERF_PROFILE.sleepDistance * (this.cyberware.has("armor") ? 1.3 : 1) * (1 + this.grey.dissociation / 250);
     for (const peer of peers) {
       const key = peer.instanceId;
       seen.add(key);
@@ -993,6 +1076,442 @@ class BlackHoleUniverseSandbox {
         loginsEl.append(make("div", "", `${l.callsign} · ${l.city}${l.country ? ", " + l.country : ""} · ${when}`));
       });
     }
+  }
+
+  // ------------------------------------------------- jester / souls / fate / blood / grey
+  private soulBonus(): number { return this.souls.capBonus(); }
+  private manaCap(): number { return this.magic.cap(this.syncScore, this.lastBacktest.length, this.soulBonus()); }
+  private rankTitle(): string { return this.souls.isImmortal() ? "IMMORTAL" : this.magic.rank(this.syncScore); }
+
+  private syncSoulProfiles(): void {
+    if (this.persona && this.meshIdentity) {
+      const id = this.meshIdentity;
+      this.souls.upsertSoul({ id: "soul:primary", name: id.callsign, kind: "primary", archetype: this.persona.archetype, origin: [id.city, id.country].filter(Boolean).join(", "), hue: this.persona.huePrimary });
+      this.souls.upsertSoul({ id: "soul:shadow", name: this.persona.shadowName, kind: "shadow", archetype: "Jester", origin: "split mirror", hue: this.persona.hueShadow });
+    }
+    this.souls.upsertSoul({ id: "soul:arthur-grey-lewin", name: "ARTHUR GREY LEWIN", kind: "dimension", archetype: "Grey Matter", origin: "historical emblem · ether weed archive", hue: 0 });
+    this.lastPeers.forEach((p) => {
+      const hue = Array.from(p.callsign).reduce((h, c) => (h + c.charCodeAt(0)) % 360, 0);
+      this.souls.upsertSoul({ id: `soul:peer:${p.instanceId}`, name: p.callsign, kind: "peer", archetype: archetypeFor(p.callsign), origin: [p.city, p.country].filter(Boolean).join(", ") || "live peer", hue });
+    });
+    this.lastBacktest.forEach((r, i) => {
+      this.souls.upsertSoul({ id: `soul:dim:${r.name}`, name: r.name, kind: "dimension", archetype: "Dimension", origin: "harvested backtest reality", hue: (i * 47) % 360 });
+    });
+  }
+
+  private cardFromSpell(spell: SpellDef): SkillCard {
+    const suit = spell.tier === "ATOMIC" || spell.tier === "BLOOD" ? "♠" : spell.tier.includes("10") ? "♥" : "♦";
+    const tierNum = parseInt(spell.tier.replace(/\D/g, ""), 10);
+    const rarity: SkillCard["rarity"] = spell.tier === "ATOMIC" ? "LEGENDARY" : spell.tier === "BLOOD" || parseInt(spell.tier.replace(/\D/g, ""), 10) <= 4 ? "EPIC" : tierNum <= 8 ? "RARE" : "COMMON";
+    return { id: `card-${spell.id}`, name: spell.name, suit, rarity, phrase: spell.phrase, action: { type: "spell", id: spell.id } };
+  }
+
+  private renderJesterHand(): void {
+    const handEl = document.getElementById("jester-hand");
+    const labelEl = document.getElementById("jester-label");
+    if (!handEl || !labelEl) return;
+    handEl.textContent = "";
+    if (!this.jester) {
+      labelEl.textContent = "JESTER — materializes with your mesh identity, seeded by your callsign…";
+      return;
+    }
+    labelEl.textContent = `JESTER HAND · deck ${this.jester.deckCount} · discard ${this.jester.discardCount} · hand ${this.jester.hand.length}/4 — click a card to activate its skill (rejected casts keep the card)`;
+    this.jester.hand.forEach((card, i) => {
+      const btn = document.createElement("button");
+      btn.className = "jester-card";
+      btn.style.borderColor = JesterDeck.rarityColor(card.rarity);
+      btn.style.color = JesterDeck.rarityColor(card.rarity);
+      btn.textContent = `${card.suit} ${card.name}\n${card.rarity} · “${card.phrase}”`;
+      btn.title = `Play ${card.name} (${card.rarity}): ${card.phrase}`;
+      btn.addEventListener("click", () => this.playCard(i));
+      handEl.append(btn);
+    });
+  }
+
+  private playCard(index: number): void {
+    if (!this.jester) return;
+    const card = this.jester.hand[index];
+    if (!card) return;
+    const res = this.dispatchCard(card);
+    if (!res.ok) {
+      this.scanLog(`JESTER CARD KEPT: ${card.name} — ${res.msg}`);
+      this.renderJesterHand();
+      return;
+    }
+    this.jester.play(index);
+    this.castOverlay(card.phrase);
+    this.spawnCastRing(this.meshNodePosition ?? this.camera.position, this.persona?.hueShadow ?? 330, 900, 24);
+    if (res.msg) this.scanLog(`JESTER played ${card.suit} ${card.name} [${card.rarity}]: ${res.msg}`);
+    this.renderJesterHand();
+    this.renderSpells();
+    this.renderSoulPanel();
+    this.renderBloodPanel();
+    this.renderGreyPanel();
+  }
+
+  private dispatchCard(card: SkillCard): { ok: boolean; msg: string } {
+    const a = card.action;
+    switch (a.type) {
+      case "spell": {
+        const spell = this.magic.allSpells().find((s) => s.id === a.id);
+        if (!spell) return { ok: false, msg: `spell ${a.id} is not in the grimoire.` };
+        const ok = this.castSpell(spell);
+        return { ok, msg: ok ? `${spell.tier} ${spell.name} cast.` : "cast rejected by the gates (mana / cooldown / sync) — card stays in hand." };
+      }
+      case "cheat": {
+        const msg = this.executeCheat(a.id);
+        return { ok: !msg.startsWith("Unknown"), msg };
+      }
+      case "augment": {
+        if (this.cyberware.has(a.id)) return { ok: true, msg: `${this.cyberware.describe(a.id)?.name ?? a.id} already installed — activation confirmed.` };
+        this.cyberware.toggle(a.id);
+        return { ok: true, msg: `${this.cyberware.describe(a.id)?.name ?? a.id} installed by card activation.` };
+      }
+      case "cortex": {
+        const msg = this.executeCortexCode(a.code);
+        return { ok: !msg.includes("REJECTED"), msg };
+      }
+      case "fool":
+        return { ok: true, msg: this.foolPatternRead() };
+      case "idiot": {
+        const o = this.idiotDecree();
+        return { ok: true, msg: o };
+      }
+      case "maximise": {
+        const r = this.maximiseOnLimitAction();
+        return { ok: r.ok, msg: r.msg };
+      }
+    }
+  }
+
+  /** THE FOOL: instant pattern read — scan + backtest now, name the deviation, no analysis grind. */
+  private foolPatternRead(): string {
+    const fields = this.buildScanFields();
+    const scanned = this.scanner.firstScan(fields);
+    this.renderScanResults(scanned, `FOOL PATTERN READ — ${scanned.length} live fields decoded at a glance (no analysis).`);
+    this.runBacktests();
+    const worst = this.lastBacktest.reduce<BacktestResult | null>((w, r) => (!w || r.rmsError / r.tolerance > w.rmsError / w.tolerance) ? r : w, null);
+    const read = this.souls.foolRead();
+    const deviation = worst
+      ? `Largest deviation: "${worst.name}" RMS ${worst.rmsError.toFixed(1)}u vs tol ${worst.tolerance.toFixed(1)}u (${worst.verdict}).${worst.verdict === "FAIL" ? " Corrective move: run SYNC / reset cheats, or realise a new dimension." : " Reality and sandbox agree there."}`
+      : "No deviation measured yet.";
+    const greyNote = this.grey.dissociation > 0 ? ` Grey senses at ×${this.grey.senseDepth().toFixed(2)} read deeper.` : "";
+    const msg = `${read} ${deviation}${greyNote} The Idiot may now DECIDE FULLY with sharpened odds.`;
+    this.scanLog(msg);
+    this.renderSoulPanel();
+    return msg;
+  }
+
+  /** THE IDIOT: a fullish decision altering fate by quantum-like interference. */
+  private idiotDecree(): string {
+    const outcome = this.souls.idiotDecree();
+    const at = this.meshNodePosition ?? this.camera.position;
+    switch (outcome.kind) {
+      case "boon": {
+        this.syncScore = Math.min(100, (this.syncScore ?? 0) + 5);
+        this.magic.mana = this.manaCap();
+        this.shadowPrimedForAtomic = true;
+        this.spawnCastRing(at, this.persona?.huePrimary ?? 190, 2200, 120);
+        break;
+      }
+      case "wave": {
+        const cfg = this.deltaPhysics.getConfig();
+        const tight = outcome.roll % 4 < 2 ? 0.5 : -0.5;
+        this.deltaPhysics.setConfig({ gravityScale: cfg.gravityScale * 1.5, spiralTightness: Math.max(0.1, Math.min(3, cfg.spiralTightness + tight)) });
+        this.spawnCastRing(at, 160, 1600, 80);
+        break;
+      }
+      case "entangle": {
+        if (this.shadowPosition) {
+          this.camera.setTarget(this.shadowPosition.clone());
+          this.camera.radius = 320;
+          this.splitVisible = !this.splitVisible;
+          this.shadowRoot?.setEnabled(this.splitVisible);
+        }
+        this.spawnCastRing(this.shadowPosition ?? at, this.persona?.hueShadow ?? 330, 1800, 90);
+        this.renderBodies();
+        break;
+      }
+      case "backlash": {
+        this.frozen = true;
+        window.setTimeout(() => { this.frozen = false; }, 2000);
+        this.magic.mana = Math.max(0, this.magic.mana - 20);
+        this.spawnCastRing(at, 0, 1200, 50);
+        break;
+      }
+    }
+    this.castOverlay(`IDIOT DECREE — ${outcome.title}`);
+    const msg = `IDIOT DECREE (roll ${outcome.roll}/100 · boon ≤${outcome.boonChance}% · backlash >${100 - outcome.backlashChance}%): ${outcome.title}. ${outcome.detail} Fate debt ${this.souls.fateDebt} (backtests settle it).`;
+    this.scanLog(msg);
+    this.renderSoulPanel();
+    this.renderSpells();
+    return msg;
+  }
+
+  /** MAXIMISE ON LIMIT: spend a balanced reserve to raise the limit itself. */
+  private maximiseOnLimitAction(): { ok: boolean; msg: string } {
+    const res = this.souls.maximiseOnLimit(this.magic.mana, this.manaCap(), { force: this.questionReality.isUnlocked() });
+    if (res.ok) {
+      this.castOverlay("MAXIMISE ON LIMIT");
+      this.spawnCastRing(this.meshNodePosition ?? this.camera.position, 45, 2000, 100);
+      this.scanLog(res.msg);
+    } else {
+      this.scanLog(res.msg);
+    }
+    this.renderSoulPanel();
+    this.renderSpells();
+    return res;
+  }
+
+  private contractSoulAction(id: string): void {
+    this.soulProfilesRefresh();
+    const res = this.souls.contract(id, { force: this.questionReality.isUnlocked() });
+    if (res.ok) {
+      this.blood.gainKarma(1);
+      const profile = this.souls.souls().find((s) => s.profile.id === id)?.profile;
+      if (profile) this.cortexNet?.observeMemory(profile.name);
+      this.castOverlay(this.souls.isImmortal() ? "IMMORTAL STATE" : "SOUL CONTRACTED");
+      this.spawnCastRing(this.meshNodePosition ?? this.camera.position, profile?.hue ?? 190, this.souls.isImmortal() ? 3000 : 1400, this.souls.isImmortal() ? 200 : 60);
+      this.scanLog(`${res.msg} Karma +1 (soul bound).`);
+    } else {
+      this.scanLog(res.msg);
+    }
+    this.renderSoulPanel();
+    this.renderBloodPanel();
+    this.renderSpells();
+  }
+
+  private soulProfilesRefresh(): void { this.syncSoulProfiles(); }
+
+  private renderSoulPanel(): void {
+    const labelEl = document.getElementById("soul-label");
+    const axesEl = document.getElementById("soul-axes");
+    const listEl = document.getElementById("soul-list");
+    if (labelEl) {
+      labelEl.textContent = `SOUL LIMIT ${this.souls.contractedCount()}/${this.souls.capacity()} contracted · maximised ×${this.souls.maximises} · cap bonus +${this.souls.capBonus()} · fate debt ${this.souls.fateDebt} · fool reads ${this.souls.foolReads} · decrees ${this.souls.decrees}`;
+    }
+    if (axesEl) {
+      const ax = this.souls.axes();
+      axesEl.textContent = `MAXIMISES — LIMIT ${Math.round(ax.limit * 100)}% · SOUL ${Math.round(ax.soul * 100)}% · FATE ${Math.round(ax.fate * 100)}% · ${this.souls.isImmortal() ? "★ IMMORTAL STATE ACHIEVED ★" : `state: ${this.souls.stateLabel()}`}`;
+    }
+    if (!listEl) return;
+    listEl.textContent = "";
+    const glyph: Record<string, string> = { primary: "☉", shadow: "♠", peer: "♥", dimension: "♦" };
+    this.souls.souls().forEach(({ profile, contracted }) => {
+      const row = document.createElement("div");
+      row.className = "mesh-dest-row";
+      const label = document.createElement("span");
+      label.textContent = `${glyph[profile.kind] ?? "◆"} ${profile.name} · ${profile.archetype} · via ${profile.origin}`;
+      row.append(label);
+      const btn = document.createElement("button");
+      btn.className = "fly-btn";
+      btn.textContent = contracted ? "CONTRACTED ✓" : "CONTRACT SOUL";
+      btn.disabled = contracted;
+      btn.addEventListener("click", () => this.contractSoulAction(profile.id));
+      row.append(btn);
+      listEl.append(row);
+    });
+    if (this.souls.souls().length === 0) listEl.textContent = "Soul profiles materialize with your identity…";
+  }
+
+  // ------------------------------------------------------------ blood magic
+  private bloodMemoryTargets(): MemoryTarget[] {
+    const out: MemoryTarget[] = [];
+    const seen = new Set<string>();
+    const push = (t: MemoryTarget) => { if (!seen.has(t.id)) { seen.add(t.id); out.push(t); } };
+    this.souls.souls().filter((s) => s.contracted).forEach((s) => push({ id: s.profile.id, name: s.profile.name, archetype: s.profile.archetype, kind: s.profile.kind }));
+    this.lastPeers.forEach((p) => push({ id: `soul:peer:${p.instanceId}`, name: p.callsign, archetype: archetypeFor(p.callsign), kind: "peer" }));
+    this.lastBacktest.forEach((r) => push({ id: `soul:dim:${r.name}`, name: r.name, archetype: r.name.split(" ").slice(0, 2).join(" "), kind: "backtest" }));
+    push({ id: "soul:arthur-grey-lewin", name: "ARTHUR GREY LEWIN", archetype: "Grey Matter", kind: "dimension" });
+    return out;
+  }
+
+  private emblemsHeld(): string[] {
+    const set = new Set<string>();
+    this.souls.souls().filter((s) => s.contracted).forEach((s) => set.add(emblemFor({ id: s.profile.id, name: s.profile.name, archetype: s.profile.archetype, kind: s.profile.kind })));
+    this.lastBacktest.forEach((r) => set.add(emblemFor({ id: r.name, name: r.name, archetype: "Backtest Dimension", kind: "backtest" })));
+    if (this.grey.dissociation > 0) set.add("☁ GREY MATTER EMBLEM");
+    return Array.from(set);
+  }
+
+  private renderBloodPanel(): void {
+    const labelEl = document.getElementById("blood-label");
+    const emblemEl = document.getElementById("blood-emblems");
+    if (labelEl) labelEl.textContent = `🩸 ${this.blood.describe()} · replicated: ${this.blood.replicatedAbilities().join(", ") || "none yet"}`;
+    if (emblemEl) {
+      const emblems = this.emblemsHeld();
+      emblemEl.textContent = emblems.length ? `Historical emblems held: ${emblems.join(" · ")}` : "Historical emblems: none — contract souls (MAXIMISE ON LIMIT first) or run a backtest to earn emblems.";
+    }
+  }
+
+  /** PARTITION VALUES BY NAME: halve the live fields toward the name-point. */
+  private partitionByName(): void {
+    if (!this.bloodFields) this.bloodFields = this.buildScanFields();
+    const callsign = this.meshIdentity?.callsign ?? "NODE";
+    const hashOf = (t: string) => Array.from(t).reduce((h, c) => { h ^= c.charCodeAt(0); return Math.imul(h, 0x01000193) >>> 0; }, 0x811c9dc5);
+    const finite = this.bloodFields.filter((f) => Number.isFinite(f.value));
+    if (finite.length < 4) { this.scanLog("BLOOD PARTITION: not enough finite fields to partition."); return; }
+    const min = Math.min(...finite.map((f) => f.value));
+    const max = Math.max(...finite.map((f) => f.value));
+    const range = max - min || 1;
+    const ranked = [...finite].sort((a, b) => {
+      const target = (f: typeof a) => min + (hashOf(callsign + f.id) % 1000) / 1000 * range;
+      return Math.abs(a.value - target(a)) - Math.abs(b.value - target(b));
+    });
+    const kept = ranked.slice(0, Math.max(8, Math.ceil(ranked.length / 2)));
+    this.bloodFields = kept;
+    const bonus = this.grey.partitionBonus();
+    const res = this.blood.partition(kept.length, this.emblemsHeld().length + bonus);
+    this.renderScanResults(kept.map((f) => ({ label: f.label, before: f.value, now: f.value })), `PARTITION BY NAME (${callsign}) — ${kept.length} fields nearest your name-point`);
+    this.scanLog(`${res.msg}${bonus ? ` Deeper grey senses contributed +${bonus} partition steps.` : ""} At ≥60% closeness, BLOOD ASSIMILATION can extract a memory.`);
+    this.renderBloodPanel();
+  }
+
+  /** Assimilate + extract the best available memory; near-replicate its ability. */
+  private bloodAssimilateAction(): { ok: boolean; msg: string } {
+    this.syncSoulProfiles();
+    const target = this.bloodMemoryTargets().find((t) => !this.blood.hasMemory(t.id));
+    if (!target) { const msg = "BLOOD ASSIMILATION REJECTED: no unassimilated memory in reach — contract a soul, meet a peer, or harvest a dimension first."; this.scanLog(msg); return { ok: false, msg }; }
+    const res = this.blood.assimilate(target, this.emblemsHeld().length, { force: this.questionReality.isUnlocked() });
+    if (!res.ok || !res.replicatedName) { this.scanLog(res.msg); this.renderBloodPanel(); return res; }
+    this.cortexNet?.observeMemory(target.name); // the side-character cortex tastes it too
+    const kindByTarget: Record<string, string> = { primary: "eternal", shadow: "shadowDissolve", peer: "slash", dimension: "maelstrom", backtest: "wave" };
+    const spell: SpellDef = {
+      id: `blood-${target.id.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}`,
+      name: res.replicatedName,
+      tier: "BLOOD",
+      cost: 15,
+      cooldownSec: 20,
+      unlockSync: 0,
+      phrase: res.replicatedName.toUpperCase(),
+      effect: `Near-replication of "${target.name}" via blood assimilation (−${res.karmaSpent} karma).`,
+      kind: kindByTarget[target.kind] ?? "wave",
+    };
+    if (!this.magic.allSpells().some((s) => s.id === spell.id)) this.magic.decoded.push(spell);
+    this.jester?.addSpellCard(this.cardFromSpell(spell));
+    this.bloodHealUntil = performance.now() + 30000; // extracted memory circulates: reheal begins
+    this.scanLog(res.msg);
+    this.renderBloodPanel();
+    this.renderSpells();
+    this.renderJesterHand();
+    return res;
+  }
+
+  private tickBloodHeal(dtRaw: number): void {
+    const now = performance.now();
+    if (now > this.bloodHealUntil) return;
+    const rate = this.blood.healRatePerSec();
+    this.magic.mana = Math.min(this.manaCap(), this.magic.mana + dtRaw * rate);
+    this.bloodHealCycleAcc += dtRaw;
+    if (this.bloodHealCycleAcc >= 5) {
+      this.bloodHealCycleAcc = 0;
+      this.blood.advanceCycle(); // one production cycle: older blood, slower heal
+      this.renderBloodPanel();
+    }
+    this.bloodWakeAcc += dtRaw;
+    if (this.bloodWakeAcc >= 1) {
+      this.bloodWakeAcc = 0;
+      const sleeping = Array.from(this.sectorBlackHoles.values()).find((bh) => !this.magic.wardedSectors.has(bh.id));
+      if (sleeping && !this.projectorMode) sleeping.blackHole.setAwake(true);
+    }
+  }
+
+  // ------------------------------------------------------------ grey matter
+  private renderGreyPanel(): void {
+    const el = document.getElementById("grey-label");
+    if (el) el.textContent = this.grey.describe();
+  }
+
+  private greyInhaleAction(raw: string): void {
+    if (/question\s*reality/i.test(raw)) { this.internalBugHunt(); return; }
+    const res = this.grey.inhale(raw, this.cyberware.has("randomiser"));
+    this.scanLog(res.msg);
+    if (res.ok) {
+      this.castOverlay("GREY MATTER");
+      this.spawnCastRing(this.meshNodePosition ?? this.camera.position, 210, 900, 30);
+      if (this.grey.allKeywordsBreathed()) this.scanLog("All four key elements breathed — FULLY ENHANCE PAST is now legal.");
+    }
+    this.renderGreyPanel();
+    this.renderBloodPanel();
+  }
+
+  private greyEnhancePastAction(): void {
+    const res = this.grey.enhancePast({ force: this.questionReality.isUnlocked() });
+    this.scanLog(res.msg);
+    if (res.ok) {
+      this.castOverlay("FULLY ENHANCE PAST");
+      this.spawnCastRing(this.meshNodePosition ?? this.camera.position, 210, 2400, 140);
+      this.souls.foolRead(); // the enhanced senses read patterns freshly too
+    }
+    this.renderGreyPanel();
+    this.renderSoulPanel();
+  }
+
+  /** Even out the common-body fault: gravity/time halfway back to baseline. */
+  private evenOutGrey(): string {
+    const cfg = this.deltaPhysics.getConfig();
+    const g = 1 + (cfg.gravityScale - 1) / 2;
+    this.deltaPhysics.setConfig({ gravityScale: g });
+    this.timeScale = Math.max(0.05, 1 + (this.timeScale - 1) / 2);
+    return `GREY EVEN-OUT: gravityScale=${g.toFixed(2)}, timeScale=${this.timeScale.toFixed(2)} (halfway home). Vision 100% — unaffected, as always.`;
+  }
+
+  // ------------------------------------------------------------ cortex network
+  // Cortex produces the signal; BLOOD transmits it on its carrier frequency;
+  // the direct network card (SeedGate stub replaced) routes it by IP/server.
+  private routeCortexSignal(kind: "cortex-code" | "cyberware" | "test", payload: string): void {
+    if (!this.cortexNet) return;
+    const route = this.cortexNet.transmit(kind, payload);
+    this.scanLog(`CORTEX SIGNAL #${route.hash} "${payload}" @${route.freqHz}Hz [${route.transport}]${route.latched ? " · latch replay" : ""} → ${route.destination}.`);
+    this.renderCortexPanel();
+  }
+
+  private renderCortexPanel(): void {
+    const el = document.getElementById("cortex-net-label");
+    if (el) el.textContent = this.cortexNet
+      ? `📡 ${this.cortexNet.describe()} · destination ${this.meshIdentity ? `${this.meshIdentity.callsign}@${this.meshIdentity.ipMasked}` : "identity pending"}`
+      : "📡 Cortex network card links with your mesh identity (cortex signals → blood transmitter → IP/server)…";
+    const narrEl = document.getElementById("cortex-narrative");
+    if (narrEl) narrEl.textContent = this.cortexNet ? this.cortexNet.narrativeLines().join("\n") : "CORTEX (side character · Narrative Utopia): waiting for its first signal…";
+  }
+
+  // ------------------------------------------------------------ question reality
+  /** The arising keyword: after an internal bug, break conventional restrictions. */
+  private enterQuestionReality(source: string): string {
+    const wasUnlocked = this.questionReality.isUnlocked();
+    const msg = this.questionReality.arise(source);
+    if (!wasUnlocked) {
+      this.castOverlay("QUESTION REALITY");
+      this.spawnCastRing(this.meshNodePosition ?? this.camera.position, 280, 2600, 160);
+      this.updateSectorSleep();
+    }
+    this.scanLog(msg);
+    this.renderQRPanel();
+    this.renderSpells();
+    this.renderSoulPanel();
+    return msg;
+  }
+
+  /** Internal bug-hunt: name the live conventional restrictions as the bugs. */
+  private internalBugHunt(): string {
+    const fields = this.buildScanFields();
+    const nonFinite = fields.filter((f) => !Number.isFinite(f.value)).length;
+    const locked = this.magic.allSpells().filter((s) => s.unlockSync > (this.syncScore ?? 0)).length;
+    const fails = this.lastBacktest.filter((r) => r.verdict === "FAIL").length;
+    const bugs: string[] = [];
+    if (nonFinite) bugs.push(`${nonFinite} non-finite fields`);
+    if (this.reporter.issues.length) bugs.push(`${this.reporter.issues.length} live issue(s)`);
+    if (fails) bugs.push(`${fails} backtest FAIL(s)`);
+    if (locked) bugs.push(`${locked} sync-locked spell(s)`);
+    if (this.souls.contractedCount() >= this.souls.capacity()) bugs.push("soul contract capacity exhausted");
+    if (!this.magic.isBalanced(this.syncScore, this.lastBacktest.length, this.soulBonus())) bugs.push("maximise balance gate");
+    if (!bugs.length) bugs.push("conventional restrictions themselves (sleep radius, caps, gates)");
+    return this.enterQuestionReality(`internal bug-hunt found: ${bugs.join(" · ")}`);
+  }
+
+  private renderQRPanel(): void {
+    const el = document.getElementById("qr-label");
+    if (el) el.textContent = `❓ ${this.questionReality.describe()}`;
   }
 
   // ------------------------------------------------------------ reality scan
@@ -1175,8 +1694,11 @@ class BlackHoleUniverseSandbox {
     document.getElementById("cortex-load")?.addEventListener("click", () => {
       const input = document.getElementById("cortex-input") as HTMLInputElement | null;
       const line = this.executeCortexCode(input?.value ?? "");
+      // Cortex–Uriel latch: proven patterns replay (zero-brain principle).
+      if (input?.value.trim()) this.cortexNet?.trainLatch(input.value.trim().toUpperCase().replace(/\s+/g, ""), !line.includes("REJECTED"));
       this.scanLog(line);
       this.renderStatusPanel();
+      this.renderCortexPanel();
       if (input) input.value = "";
     });
 
@@ -1211,12 +1733,60 @@ class BlackHoleUniverseSandbox {
     // Body profile screening (on-screen needs Kiroshi optics)
     document.getElementById("body-filter")?.addEventListener("change", () => this.renderBodies());
 
+    // Jester deck
+    document.getElementById("jester-redraw")?.addEventListener("click", () => {
+      if (!this.jester) { this.scanLog("JESTER: no hand dealt yet (identity pending)."); return; }
+      this.jester.redraw();
+      this.scanLog("JESTER REDRAW: hand returned to discard, fresh 4 dealt (seeded order preserved).");
+      this.renderJesterHand();
+    });
+
+    // Soul contracts / maximise / Fool / Idiot
+    document.getElementById("soul-maximise")?.addEventListener("click", () => this.maximiseOnLimitAction());
+    document.getElementById("fool-read")?.addEventListener("click", () => this.foolPatternRead());
+    document.getElementById("idiot-decree")?.addEventListener("click", () => this.idiotDecree());
+
+    // Blood magic
+    document.getElementById("blood-partition")?.addEventListener("click", () => this.partitionByName());
+    document.getElementById("blood-assimilate")?.addEventListener("click", () => { const r = this.bloodAssimilateAction(); if (r.ok) this.castOverlay("ASSIMILATE MEMORY"); });
+
+    // Grey matter (Arthur Grey Lewin)
+    document.getElementById("grey-inhale")?.addEventListener("click", () => {
+      const input = document.getElementById("grey-keyword") as HTMLInputElement | null;
+      this.greyInhaleAction(input?.value ?? "");
+      if (input) input.value = "";
+    });
+    document.getElementById("grey-enhance")?.addEventListener("click", () => this.greyEnhancePastAction());
+    document.getElementById("grey-evenout")?.addEventListener("click", () => this.scanLog(this.evenOutGrey()));
+
+    // Cortex network card (SeedGate stub → direct, blood frequency transmitter)
+    document.getElementById("cortex-lock")?.addEventListener("click", () => {
+      if (!this.cortexNet) { this.scanLog("CORTEX NET: identity pending…"); return; }
+      const lock = this.cortexNet.lockSpectrum();
+      this.scanLog(`SPECTRUM LOCKED: blood carrier ${lock.freqHz}Hz #${lock.hash} (zero-brain spectrum field lock). All cortex/cyberware signals now transmit on it.`);
+      this.renderCortexPanel();
+    });
+    document.getElementById("cortex-test")?.addEventListener("click", () => {
+      if (!this.cortexNet) { this.scanLog("CORTEX NET: identity pending…"); return; }
+      this.routeCortexSignal("test", "PING");
+      this.scanLog(`CORTEX TEST: signal left via blood transmitter @${this.blood.transmitterFrequency()}Hz toward another tab's node (open a second tab to receive it). Destination identity: ${this.meshIdentity ? `${this.meshIdentity.callsign}@${this.meshIdentity.ipMasked}` : "pending"}.`);
+    });
+
+    // Question Reality (arising keyword after an internal bug)
+    document.getElementById("qr-enter")?.addEventListener("click", () => this.internalBugHunt());
+
     // Reality report exports (code formats: TXT / JSON)
     document.getElementById("export-txt")?.addEventListener("click", () => this.exportReport("txt"));
     document.getElementById("export-json")?.addEventListener("click", () => this.exportReport("json"));
 
     // Magic grimoire + grimware discovery (skip-scan web video -> decode -> castable)
     this.renderSpells();
+    this.renderJesterHand();
+    this.renderSoulPanel();
+    this.renderBloodPanel();
+    this.renderGreyPanel();
+    this.renderCortexPanel();
+    this.renderQRPanel();
     document.getElementById("grimware-discover")?.addEventListener("click", async () => {
       const input = document.getElementById("grimware-query") as HTMLInputElement | null;
       const query = input?.value.trim() || "magic casting phenomenon";
@@ -1239,10 +1809,12 @@ class BlackHoleUniverseSandbox {
         btn.textContent = "DECODE + CAST ANIMATION";
         btn.addEventListener("click", () => {
           const spell = this.magic.decode(title);
+          this.jester?.addSpellCard(this.cardFromSpell(spell));
           this.spawnCastRing(this.meshNodePosition ?? this.camera.position, this.persona?.huePrimary ?? 190, 1100, 36);
           this.castOverlay(spell.phrase);
-          this.scanLog(`GRIMWARE DECODED: "${title}" → castable spell [${spell.tier}] ${spell.name} (${spell.cost} mana).`);
+          this.scanLog(`GRIMWARE DECODED: "${title}" → castable spell [${spell.tier}] ${spell.name} (${spell.cost} mana) + Jester card dealt into the discard rotation.`);
           this.renderSpells();
+          this.renderJesterHand();
         });
         row.append(label, btn);
         el.append(row);
@@ -1266,7 +1838,7 @@ class BlackHoleUniverseSandbox {
         return `CHEAT gravity÷${step} → gravityScale=${v}.`;
       }
       case "time2":
-        this.timeScale = Math.min(16, this.timeScale * step);
+        this.timeScale = Math.min(this.questionReality.isUnlocked() ? 256 : 16, this.timeScale * step);
         return `CHEAT time×${step} → timeScale=${this.timeScale}.`;
       case "timeQuarter":
         this.timeScale = Math.max(0.05, this.timeScale / step);
@@ -1318,8 +1890,14 @@ class BlackHoleUniverseSandbox {
     this.syncScore = syncVals.length ? syncVals.reduce((a, b) => a + b, 0) / syncVals.length : null;
     const syncEl = document.getElementById("sync-score");
     if (syncEl) {
-      syncEl.textContent = `SYNC simulation↔reality: ${this.syncScore !== null ? this.syncScore.toFixed(1) + "%" : "—"} · rank ${this.magic.rank(this.syncScore)} · ${results.length} dimensions harvested`;
+      syncEl.textContent = `SYNC simulation↔reality: ${this.syncScore !== null ? this.syncScore.toFixed(1) + "%" : "—"} · rank ${this.rankTitle()} · ${results.length} dimensions harvested`;
     }
+    // Reality settles fate debt; a clean sweep earns karma for blood usurpation.
+    this.souls.settleFateDebt();
+    if (results.length && results.every((r) => r.verdict === "PASS")) this.blood.gainKarma(1);
+    this.syncSoulProfiles();
+    this.renderSoulPanel();
+    this.renderBloodPanel();
     this.renderStatusPanel();
 
     const el = document.getElementById("backtest-results");
@@ -1334,14 +1912,22 @@ class BlackHoleUniverseSandbox {
     }
     const fails = results.filter(r => r.verdict === "FAIL").length;
     this.scanLog(`Backtest complete: ${results.length} scenarios, ${fails} FAIL (sandbox≠reality there).`);
+    // A FAIL is an internally found bug (sandbox ≠ reality): QUESTION REALITY arises.
+    if (fails > 0 && !this.questionReality.isUnlocked()) {
+      this.enterQuestionReality(`backtest FAIL ×${fails}: sandbox diverges from reality`);
+    }
   }
 
   // ------------------------------------------------------------ cortex codes
   private executeCortexCode(raw: string): string {
     const code = raw.trim().toUpperCase().replace(/\s+/g, "");
     if (!code) return "CORTEX: empty code.";
+    if (code === "QUESTIONREALITY") return `CORTEX QUESTIONREALITY. ${this.enterQuestionReality("cortex keyword spoken")}`;
+    // Every cortex code is a signal the cortex produces: route it through
+    // the blood transmitter + network card before it touches the sim.
+    this.routeCortexSignal("cortex-code", code);
     if (this.persona && code === this.persona.personalCode) {
-      if (!this.cyberware.has("neuroport")) {
+      if (!this.cyberware.has("neuroport") && !this.questionReality.isUnlocked()) {
         return `CORTEX REJECTED: ${code} signature valid, but no Neuroport Link installed. Install CYBERWARE → Neuroport Link, then load again.`;
       }
       this.personaEffectLoaded = true;
@@ -1367,6 +1953,17 @@ class BlackHoleUniverseSandbox {
       case "CURVEUP": return this.alterWave("cCurveHeight", 5);
       case "CURVEDOWN": return this.alterWave("cCurveHeight", -5);
       case "RESETALL": this.splitVisible = true; this.shadowRoot?.setEnabled(true); return `CORTEX RESETALL. ${this.executeCheat("resetCheats")}`;
+      case "PERSONA": {
+        if (!this.cyberware.has("neuroport")) return "CORTEX REJECTED: PERSONA surge needs the Neuroport Link (signature = your split shadow).";
+        this.personaEffectLoaded = true;
+        this.spawnCastRing(this.meshNodePosition ?? this.camera.position, this.persona?.huePrimary ?? 190, 1600, 26);
+        return `CORTEX PERSONA SURGE: persona effect "${this.persona?.effect ?? ""}" blazes (Neuroport-linked).`;
+      }
+      case "MAXIMISE": case "MAXIMIZE": { const r = this.maximiseOnLimitAction(); return r.ok ? `CORTEX MAXIMISE. ${r.msg}` : `CORTEX REJECTED: ${r.msg}`; }
+      case "FOOL": return `CORTEX FOOL. ${this.foolPatternRead()}`;
+      case "IDIOT": return `CORTEX IDIOT. ${this.idiotDecree()}`;
+      case "GREY": this.greyInhaleAction("grey matter"); return "CORTEX GREY: steam breathed (see grey panel).";
+      case "BLOOD": this.partitionByName(); return "CORTEX BLOOD: values partitioned by name (see blood panel).";
       default: return `CORTEX REJECTED: unknown code "${code}". Discovery hint: your personal code is in the persona line above.`;
     }
   }
@@ -1390,7 +1987,9 @@ class BlackHoleUniverseSandbox {
     const cam = this.camera.position;
     const fwd = this.camera.target.subtract(cam).normalize();
     const to = new Vector3(x - cam.x, y - cam.y, z - cam.z).normalize();
-    const cosHalf = Math.cos((this.camera.fov * 0.75) / 2 + 0.35);
+    // Grey dissociation deepens the senses: the felt field widens (vision itself untouched).
+    const widen = this.grey.dissociation / 100 * 0.35;
+    const cosHalf = Math.cos((this.camera.fov * 0.75) / 2 + 0.35 + widen);
     return Vector3.Dot(to, fwd) > cosHalf;
   }
 
@@ -1445,9 +2044,20 @@ class BlackHoleUniverseSandbox {
       generatedAt: new Date().toISOString(),
       context: ctx,
       syncScore: this.syncScore,
-      rank: this.magic.rank(this.syncScore),
+      rank: this.rankTitle(),
       dimensionsHarvested: this.lastBacktest.length,
       cyberware: this.cyberware.list(),
+      souls: this.souls.souls().filter((s) => s.contracted).map((s) => s.profile.name),
+      maximises: this.souls.maximises,
+      immortal: this.souls.isImmortal(),
+      fateDebt: this.souls.fateDebt,
+      blood: this.blood.describe(),
+      bloodFrequencyHz: this.blood.transmitterFrequency(),
+      emblems: this.emblemsHeld(),
+      grey: this.grey.describe(),
+      cortexNetwork: this.cortexNet ? this.cortexNet.describe() : "not yet linked",
+      cortexAssimilation: this.cortexNet ? { level: this.cortexNet.assimilationLevel(), reachHz: this.cortexNet.assimilationReachHz(), memoriesTasted: this.cortexNet.memoriesTasted(), narrative: this.cortexNet.narrativeLines() } : null,
+      questionReality: this.questionReality.describe(),
       patches: PATCH_LOG.map(p => p.id),
       backtest: this.lastBacktest,
     };
@@ -1463,8 +2073,13 @@ class BlackHoleUniverseSandbox {
         "TRUE-JS-MAP REALITY REPORT",
         `context: ${this.reporter.contextLine()}`,
         `sync simulation<->reality: ${this.syncScore !== null ? this.syncScore.toFixed(1) + "%" : "not run"}`,
-        `rank: ${this.magic.rank(this.syncScore)} · dimensions harvested: ${this.lastBacktest.length}`,
+        `rank: ${this.rankTitle()} · dimensions harvested: ${this.lastBacktest.length}`,
         `cyberware installed: ${this.cyberware.list().join(", ") || "none"}`,
+        `soul contracts: ${this.souls.souls().filter((s) => s.contracted).map((s) => s.profile.name).join(", ") || "none"} · maximises ×${this.souls.maximises} · immortal=${this.souls.isImmortal()} · fate debt ${this.souls.fateDebt}`,
+        `blood: ${this.blood.describe()} · transmitter ${this.blood.transmitterFrequency()}Hz · emblems: ${this.emblemsHeld().join(", ") || "none"}`,
+        `grey: ${this.grey.describe()}`,
+        `cortex network: ${this.cortexNet ? this.cortexNet.describe() : "not yet linked"} · assimilation Lv${this.cortexNet?.assimilationLevel() ?? 1} reach ${this.cortexNet?.assimilationReachHz() ?? 0}Hz`,
+        `question reality: ${this.questionReality.describe()}`,
         "",
         "BACKTEST (game vs reality)",
         ...this.lastBacktest.map(r => `${r.verdict} ${r.name}: RMS ${r.rmsError.toFixed(1)}u max ${r.maxError.toFixed(1)}u tol ${r.tolerance.toFixed(1)}u samples=${r.samples}`),
@@ -1522,21 +2137,23 @@ class BlackHoleUniverseSandbox {
     }
     const manaEl = document.getElementById("mana-label");
     if (manaEl) {
-      const cap = this.magic.cap(this.syncScore, this.lastBacktest.length);
-      manaEl.textContent = `MANA ${this.magic.mana.toFixed(0)}/${cap} · ${this.magic.isBalanced(this.syncScore, this.lastBacktest.length) ? "BALANCED" : "building"} · ${this.magic.rank(this.syncScore)} TIER · ${this.lastBacktest.length} dimensions`;
+      const cap = this.manaCap();
+      manaEl.textContent = `MANA ${this.magic.mana.toFixed(0)}/${cap} · ${this.magic.isBalanced(this.syncScore, this.lastBacktest.length, this.soulBonus()) ? "BALANCED (at limit)" : "building"} · ${this.rankTitle()} TIER · ${this.lastBacktest.length} dimensions · souls ${this.souls.contractedCount()}/${this.souls.capacity()}`;
     }
   }
 
-  private castSpell(spell: SpellDef): void {
+  private castSpell(spell: SpellDef): boolean {
     const dims = this.lastBacktest.length;
+    const bonus = this.soulBonus();
     // Shadow Dissolution gate: balanced mana reserve is the trick.
-    if (spell.kind === "shadowDissolve" && !this.magic.isBalanced(this.syncScore, dims)) {
-      this.scanLog(`CAST REJECTED: Shadow Dissolution needs BALANCED mana (>=95% cap). Now ${this.magic.mana.toFixed(0)}/${this.magic.cap(this.syncScore, dims)}. Let dimensions refill it.`);
+    if (spell.kind === "shadowDissolve" && !this.questionReality.isUnlocked() && !this.magic.isBalanced(this.syncScore, dims, bonus)) {
+      this.scanLog(`CAST REJECTED: Shadow Dissolution needs BALANCED mana (>=95% cap). Now ${this.magic.mana.toFixed(0)}/${this.magic.cap(this.syncScore, dims, bonus)}. Let dimensions refill it.`);
       this.renderSpells();
-      return;
+      return false;
     }
-    const blocked = this.magic.check(spell, this.syncScore, { shadowPrimed: this.shadowPrimedForAtomic || this.magic.isBalanced(this.syncScore, dims) });
-    if (blocked) { this.scanLog(`CAST REJECTED: ${blocked}`); this.renderSpells(); return; }
+    const blocked = this.magic.check(spell, this.syncScore, { shadowPrimed: this.shadowPrimedForAtomic || this.souls.isImmortal() || this.magic.isBalanced(this.syncScore, dims, bonus), questionReality: this.questionReality.isUnlocked() });
+    if (blocked) { this.scanLog(`CAST REJECTED: ${blocked}`); this.renderSpells(); return false; }
+    if (this.questionReality.isUnlocked()) this.magic.mana = Math.max(this.magic.mana, spell.cost); // broken-free: the toll itself is a convention
     this.magic.spend(spell);
     this.castOverlay(spell.phrase);
     const hue = this.persona?.huePrimary ?? 190;
@@ -1558,7 +2175,7 @@ class BlackHoleUniverseSandbox {
       }
       case "atomic": {
         this.shadowPrimedForAtomic = false;
-        const godTier = this.magic.rank(this.syncScore) === "GOD";
+        const godTier = this.rankTitle() === "GOD" || this.souls.isImmortal();
         this.spawnCastRing(at, hue, godTier ? 3200 : 2200, godTier ? 320 : 190);
         if (this.shadowPosition) this.spawnCastRing(this.shadowPosition, this.persona?.hueShadow ?? 330, 2000, 120);
         // Shockwave wakes every projected/sleeping sector for a moment
@@ -1612,12 +2229,34 @@ class BlackHoleUniverseSandbox {
         result = `Decoded gravity cast. ${r}`;
         break;
       }
+      case "bloodHeal": {
+        this.bloodHealUntil = performance.now() + 30000;
+        this.spawnCastRing(at, 350, 1800, 60);
+        result = `BLOOD RECONSTITUTION: fairly rehealing slowly at ${this.blood.healRatePerSec().toFixed(2)}/s for 30s (memory-tied: ${this.blood.memoryCount()} memories; blood age ${this.blood.ageCycles} cycles throttles it).`;
+        break;
+      }
+      case "bloodAssimilate": {
+        const r = this.bloodAssimilateAction();
+        if (!r.ok) { this.scanLog(`CAST ${spell.tier} ${spell.name}: ${r.msg}`); this.renderSpells(); return false; }
+        this.spawnCastRing(at, 350, 2000, 90);
+        result = r.msg;
+        break;
+      }
+      case "greyMatter": {
+        const inh = this.grey.inhale("grey matter", this.cyberware.has("randomiser"));
+        const even = this.evenOutGrey();
+        this.spawnCastRing(at, 210, 1400, 60);
+        result = `${inh.msg} ${even}`;
+        this.renderGreyPanel();
+        break;
+      }
       default:
         result = `${spell.phrase} cast (decoded phenomenon effect).`;
     }
     this.scanLog(`CAST ${spell.tier} ${spell.name}: ${result}`);
     this.renderSpells();
     this.renderStatusPanel();
+    return true;
   }
 
   private updateEffectsAndDissolve(): void {
@@ -1755,8 +2394,10 @@ class BlackHoleUniverseSandbox {
       // Tesseract wrapping
       this.applyTesseractWrapping();
 
-      // Magic: mana flows from harvested dimensions; cast rings/pulses/dissolve
-      this.magic.regen(dtRaw, this.syncScore, this.lastBacktest.length);
+      // Magic: mana flows from harvested dimensions; cast rings/pulses/dissolve.
+      // Soul contracts raise the cap/flow; blood reconstitution reheals slowly.
+      this.magic.regen(dtRaw, this.syncScore, this.lastBacktest.length, this.soulBonus(), this.souls.flowMultiplier());
+      this.tickBloodHeal(dtRaw);
       this.updateEffectsAndDissolve();
 
       // Sleep distant sectors (checked at ~2 Hz, not per frame)
@@ -1783,6 +2424,8 @@ class BlackHoleUniverseSandbox {
         this.renderStatusPanel();
         this.renderBodies();
         this.renderSpells();
+        this.renderCortexPanel();
+        this.renderQRPanel();
       }
 
       // Render
@@ -1859,10 +2502,11 @@ class BlackHoleUniverseSandbox {
   // toroidally folded into the finite box (breaks the conventional radius
   // limit without leaving the fourth wall). Warded sectors never project.
   private updateSectorSleep(): void {
-    const wakeR = PERF_PROFILE.sleepDistance * (this.cyberware.has("armor") ? 1.3 : 1);
+    const wakeR = PERF_PROFILE.sleepDistance * (this.cyberware.has("armor") ? 1.3 : 1) * (1 + this.grey.dissociation / 250);
     this.sectorBlackHoles.forEach(bh => {
       const proxy = this.sectorProxies.get(bh.id);
-      const warded = this.magic.wardedSectors.has(bh.id);
+      // QUESTION REALITY: the sleep radius is a conventional restriction — broken free.
+      const warded = this.magic.wardedSectors.has(bh.id) || this.questionReality.isUnlocked();
       const dist = Vector3.Distance(this.camera.position, bh.position);
       if (warded || dist <= wakeR) {
         bh.blackHole.setAwake(true);

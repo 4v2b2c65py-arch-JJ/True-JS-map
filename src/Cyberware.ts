@@ -46,6 +46,18 @@ export const AUGMENTS: AugmentDef[] = [
     basis: "Advanced socket/liner + protective materials in modern prosthetic systems (2026 reviews)",
     effect: "Sector wake range +30%: distant mesh sectors stay awake longer around your node.",
   },
+  {
+    id: "randomiser",
+    name: "Sense Randomiser",
+    basis: "Randomised sensory-substitution channels in experimental prosthetics — the grey-matter amplifier",
+    effect: "Grey Matter inhales roll through the randomiser (dissociation gain ×0.5–2.0): deeper senses, randomly enhanced. Vision is never touched.",
+  },
+  {
+    id: "netcard",
+    name: "Cortex Network Card",
+    basis: "Direct cortex→blood-transmitter→network-card routing (replaces the SeedGate remote-access stub transport)",
+    effect: "Cyberware + cortex signals route DIRECTLY: cortex produces the signal, blood transmits it on its carrier frequency, the card connects by IP/server identity. Without it, signals fall back to stub loopback.",
+  },
 ];
 
 export class CyberwareBay {

@@ -74,6 +74,49 @@ same build as the local render at `http://localhost:3000`.
   patches first, and proposes/applies fixes in your IP-node context.
 - **Glass UI** — frosted-glass panels (blur + saturate), pill controls and
   smooth menu transitions throughout.
+- **Jester deck (skill-activation cards)** — the split shadow persona wears a
+  jester hat (3 tilted cones, gold bells) and deals a hand of 4 from every
+  activatable skill (spells, cheats, augments, cortex codes, Fool, Idiot,
+  Maximise, blood/grey arts), shuffle seeded by your identity. Playing a card
+  activates it through the normal gates; rejected casts keep the card;
+  Grimware decodes deal new cards into the rotation.
+- **Soul contracts — maximise on limit → immortal state** — at a balanced
+  reserve (mana ≥95% of cap) you may **MAXIMISE ON LIMIT**: spend the balance
+  to raise the limit (+contract capacity, +cap). Only a maximised limit
+  permits **contracting soul profiles** (primary, Jester shadow, live peers,
+  harvested dimensions, Arthur Grey Lewin). 3 souls × 3 maximisations =
+  **IMMORTAL STATE** (past GOD: cap +150, doubled flow, permanent Atomic priming).
+- **The Fool & the Idiot** — the Fool reads/decodes patterns instantly (scan +
+  backtest at a glance, no analysis grind); the Idiot then makes a fullish
+  decision, altering fate via quantum-like interference (boon / wave /
+  entanglement / backlash collapse, fate debt settled by backtests).
+- **Blood magic** — analysis that changes its own blood to assimilate and
+  extract other memories. **Partition values by name** (skill names are
+  partition keys toward your name-point in value space); **historical
+  emblems** (contracted souls, backtested dimensions) pull closeness up for
+  near-replications that **usurp abilities at a small karma cost**. Blood
+  Reconstitution fairly reheals slowly — memory-tied, and age slows it under
+  its blood-cell production cycles.
+- **Grey Matter (Arthur Grey Lewin)** — keywords *ether weed · cannabis steam
+  smoke · grey matter · dissociation*. Dissociation (its fault) permits deeper
+  senses, enhanced by the cyberware **Sense Randomiser** (×0.5–2.0 rolls).
+  **Vision is not affected** — only a common-body issue, evened out (pinned
+  100%). Breathe all four key elements to **fully enhance past**.
+- **Cortex network card (SeedGate stub replaced)** — the cortex is the brain's
+  signal-producing module: it produces the signal, **blood is the network
+  transmitter** (carrier frequency, tuned by assimilated memories), and the
+  direct network card routes it by IP/server identity — so cyberware works
+  easier and connects. Principles from local copies of
+  [`zero-brain`](https://github.com/JlovesYouGit/zero-brain) (spectrum field
+  lock, cortex latch replay) and
+  [`SeedGate`](https://github.com/JlovesYouGit/SeedGate) (remote-access stub
+  → direct transport). The cortex is kept as a **side character under
+  Narrative Utopia** whose **assimilation reach** (level, Hz, memories tasted)
+  grows with every signal/latch/memory — watch how far it reaches.
+- **Question Reality (arising keyword)** — after a bug is found internally
+  (live issue, backtest FAIL, non-finite field) the keyword arises and breaks
+  free of conventional restrictions: cast locks, balance/capacity gates, blood
+  tolls, sector sleep radius and cheat caps stop being laws.
 
 ## Run locally
 

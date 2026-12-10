@@ -70,6 +70,11 @@
     .mesh-callsign { color: #7df9ff; font-size: 15px; font-weight: bold; }
     .mesh-dim { opacity: 0.7; font-size: 11px; }
     .mesh-dest-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 2px 0; }
+    #jester-hand { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+    .jester-card { background: rgba(0,0,0,0.5); border: 2px solid #9fd8ff; border-radius: 12px; padding: 10px 8px; min-width: 118px; max-width: 150px; cursor: pointer; font-size: 11px; line-height: 1.45; white-space: pre-line; text-align: left; transition: all 0.25s cubic-bezier(0.22,1,0.36,1); }
+    .jester-card:hover { transform: translateY(-3px) rotate(-1deg); box-shadow: 0 8px 22px rgba(0,0,0,0.5); }
+    .jester-card:active { transform: scale(0.96); }
+    #cortex-narrative { white-space: pre-line; font-style: italic; opacity: 0.9; }
     .fly-btn { background: rgba(0,255,170,0.08); border: 1px solid #00ffaa; color: #00ffaa; border-radius: 4px; padding: 2px 8px; cursor: pointer; font-size: 10px; flex-shrink: 0; }
     .fly-btn:hover { background: #00ffaa; color: #000; }
   </style>
@@ -199,7 +204,7 @@
         <input id="cortex-input" type="text" placeholder="ENTER CODE" style="width:170px;text-transform:uppercase;">
         <button id="cortex-load" class="cheat-btn">LOAD VIA CORTEX</button>
       </div>
-      <div class="mesh-dim">Codes: your personal code (persona line) · WARP · ANTIGRAV · FREEZE · SPLIT · ECHO · SYNC · WAVEUP/WAVEDOWN · CURVEUP/CURVEDOWN · RESETALL</div>
+      <div class="mesh-dim">Codes: your personal code (persona line) · WARP · ANTIGRAV · FREEZE · SPLIT · ECHO · SYNC · WAVEUP/WAVEDOWN · CURVEUP/CURVEDOWN · RESETALL · PERSONA · MAXIMISE · FOOL · IDIOT · GREY · BLOOD · QUESTIONREALITY. Every code is a cortex signal routed via blood→network card above.</div>
       <h4 style="color:#00ffaa;margin:12px 0 4px 0;font-size:11px;letter-spacing:1px;">WAV ALTER — WAVE / GAME DATA</h4>
       <div class="scan-row">
         <button class="cheat-btn" data-wave="tightness:up">WAVE TIGHTNESS ▲</button>
@@ -222,6 +227,52 @@
         <button id="atlas-scan" class="cheat-btn">SCAN ATLAS INTERFACE</button>
       </div>
       <div id="atlas-status" class="mesh-dim">Not scanned yet. Set VITE_ATLAS_URL to link the live ATLAS hub; otherwise the local atlat snapshot is used.</div>
+      <h4 style="color:#ffd75c;margin:12px 0 4px 0;font-size:11px;letter-spacing:1px;">🃏 JESTER DECK — SKILL ACTIVATION CARDS</h4>
+      <div id="jester-label" class="mesh-dim">Jester materializes with your identity…</div>
+      <div id="jester-hand"></div>
+      <div class="scan-row"><button id="jester-redraw" class="cheat-btn">REDRAW HAND</button></div>
+      <div class="mesh-dim">Seeded by your callsign: your deck order is bound to your login. Playing a card activates its skill through the normal gates — spells (mana/cooldown/sync), cheats, augments, cortex codes, the Fool, the Idiot, Maximise. Rejected casts KEEP the card. Grimware-decoded spells join the rotation.</div>
+      <h4 style="color:#ffd75c;margin:12px 0 4px 0;font-size:11px;letter-spacing:1px;">SOUL CONTRACTS — MAXIMISE ON LIMIT</h4>
+      <div id="soul-label" class="scan-count">SOUL LIMIT —</div>
+      <div id="soul-axes" class="mesh-dim">MAXIMISES — LIMIT 0% · SOUL 0% · FATE 0%</div>
+      <div class="scan-row"><button id="soul-maximise" class="cheat-btn">MAXIMISE ON LIMIT (needs balanced mana ≥95%)</button></div>
+      <div class="scan-row">
+        <button id="fool-read" class="cheat-btn">🃏 THE FOOL — READ PATTERN (instant, no analysis)</button>
+        <button id="idiot-decree" class="cheat-btn">THE IDIOT — DECIDE FULLY (fate interference)</button>
+      </div>
+      <div id="soul-list"></div>
+      <div class="mesh-dim">Maximise on the limit PERMITS contracting soul profiles (primary, the Jester shadow, live peers, harvested dimensions, ARTHUR GREY LEWIN). Each contract deepens the cap; 3 souls × 3 maximises = IMMORTAL STATE. The Fool reads &amp; decodes patterns instantly; the Idiot then makes a fullish decision in exchange for altering fate via quantum-like interference (fate debt, settled by backtests).</div>
+      <h4 style="color:#ff8a7a;margin:12px 0 4px 0;font-size:11px;letter-spacing:1px;">🩸 BLOOD MAGIC — MEMORY, REHEAL &amp; KARMA</h4>
+      <div id="blood-label" class="mesh-dim">Blood analyses by partitioning values toward your name…</div>
+      <div id="blood-emblems" class="mesh-dim">Historical emblems: none yet.</div>
+      <div class="scan-row">
+        <button id="blood-partition" class="cheat-btn">PARTITION VALUES BY NAME</button>
+        <button id="blood-assimilate" class="cheat-btn">ASSIMILATE + EXTRACT MEMORY (usurp ability, −karma)</button>
+      </div>
+      <div class="mesh-dim">Blood magic changes its own blood to assimilate other memories and extract them. Blood Reconstitution (grimoire) fairly reheals you slowly — memory-tied, and age slows it under its blood-cell production cycles. Skill names partition values toward your name-point in space; historical emblems (contracted souls, backtested dimensions) pull closeness up for near-replications that usurp abilities at a small karma cost.</div>
+      <h4 style="color:#b8c4d8;margin:12px 0 4px 0;font-size:11px;letter-spacing:1px;">☁ GREY MATTER — ARTHUR GREY LEWIN</h4>
+      <div id="grey-label" class="mesh-dim">Grey matter: ether weed · cannabis steam smoke · dissociation…</div>
+      <div class="scan-row">
+        <input id="grey-keyword" type="text" placeholder="ether weed / dissociation…" style="width:200px;">
+        <button id="grey-inhale" class="cheat-btn">BREATHE KEYWORD (STEAM)</button>
+      </div>
+      <div class="scan-row">
+        <button id="grey-enhance" class="cheat-btn">FULLY ENHANCE PAST (all 4 key elements)</button>
+        <button id="grey-evenout" class="cheat-btn">EVEN OUT</button>
+      </div>
+      <div class="mesh-dim">Dissociation (its fault) permits deeper senses, enhanced by cyberware randomisers — install SENSE RANDOMISER for ×0.5–2.0 randomised gains. VISION IS NOT AFFECTED: that is only a common-body issue, evened out (vision pinned 100%). Breathe every key element, then fully enhance past.</div>
+      <h4 style="color:#7df9ff;margin:12px 0 4px 0;font-size:11px;letter-spacing:1px;">📡 CORTEX NETWORK CARD — BLOOD IS THE TRANSMITTER</h4>
+      <div id="cortex-net-label" class="mesh-dim">Cortex network card linking…</div>
+      <div id="cortex-narrative" class="mesh-dim">CORTEX (side character · Narrative Utopia): waiting for its first signal…</div>
+      <div class="scan-row">
+        <button id="cortex-lock" class="cheat-btn">LOCK BLOOD SPECTRUM</button>
+        <button id="cortex-test" class="cheat-btn">TRANSMIT TEST SIGNAL</button>
+      </div>
+      <div class="mesh-dim">The cortex is the brain's signal-producing module: it produces the signal, BLOOD transmits it on its carrier frequency, and the direct network card (SeedGate remote-access stub REPLACED) connects by IP/server identity. That makes cyberware easier to work/connect — every install &amp; cortex code routes this way. Flexible transports: BroadcastChannel multi-tab built in; set VITE_CORTEX_WS_URL for a server relay. Kept as a SIDE CHARACTER under Narrative Utopia, the cortex narrates and its ASSIMILATION REACH grows with every signal, latch and memory it tastes — see how far it reaches.</div>
+      <h4 style="color:#c792ff;margin:12px 0 4px 0;font-size:11px;letter-spacing:1px;">❓ QUESTION REALITY — ARISING KEYWORD</h4>
+      <div id="qr-label" class="mesh-dim">Question Reality dormant — arises when a bug is found internally.</div>
+      <div class="scan-row"><button id="qr-enter" class="cheat-btn">RUN INTERNAL BUG-HUNT → QUESTION REALITY</button></div>
+      <div class="mesh-dim">After a bug is found internally (live issue, backtest FAIL, non-finite field) the arising keyword QUESTION REALITY breaks free of conventional restrictions: cast locks, balance/capacity gates, blood tolls, sleep radius and cheat caps all stop being laws. Also speakable: cortex code QUESTIONREALITY.</div>
       <h4 style="color:#00ffaa;margin:12px 0 4px 0;font-size:11px;letter-spacing:1px;">PROJECTOR + BODY SCREENING</h4>
       <div class="scan-row">
         <label><input type="checkbox" id="projector-toggle" checked> PROJECTOR: echo-project beyond radius (no hard sleep)</label>
